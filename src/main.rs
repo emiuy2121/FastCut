@@ -15,6 +15,7 @@ mod monitor;
 mod project_panel;
 mod render;
 mod timeline;
+mod tools;
 mod ui_kit;
 
 fn main() -> eframe::Result {

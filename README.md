@@ -24,7 +24,11 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 - **Undo/redo**, project save/load (JSON), drag-and-drop file import.
 - **Lumetri Color**: temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, faded film, RGB/R/G/B curves, three color wheels, presets. Applied live to the preview and export.
 - **Graphics workspace** (After Effects style): text, rectangle and ellipse layers; layer timeline with expandable property rows; keyframes for position, scale, rotation and opacity with easing (linear, ease in/out, hold, overshoot, bounce); blend modes; drag layers in the viewer; animation presets (Fade, Slide, Pop, Spin…).
-- **Export**: 1080p/720p/480p MP4 with mixed audio, optional In/Out range, progress and cancel.
+- **Export**: H.264/H.265 MP4, ProRes 422, DNxHR HQ, VP9 WebM, GIF, PNG sequence, audio-only WAV (FFmpeg), In/Out range, batch render queue, EDL (CMX3600) and simplified XML export.
+- **Timeline tools** (Premiere-style palette): Selection, Track Select Fwd/Bwd, Ripple, Rolling, Rate Stretch, Razor (Shift = all tracks), Slip, Slide, Hand, Zoom, Type, Rect/Ellipse (add graphics); snapping, linked selection, track-lock as sync lock, track height presets, Alt-drag duplicate, Insert/Overwrite, Lift/Extract, Extend Edit, Add Edit (all tracks).
+- **Clipboard**: copy/cut/paste, paste insert, paste attributes, remove attributes.
+- **Controls tab**: speed/reverse, 14 blend modes, label colors, in/out transitions (dissolve, dip, push, slide, wipe, iris, barn doors, zoom), 18 video effects (blur, sharpen, vignette, pixelate, mirror, glow, chroma key, luma key, crop, RGB split…), Essential-Sound-style audio controls (volume, pan, fades, EQ, denoise, compressor, limiter, reverb, echo, pitch, loudness, auto-duck) rendered through FFmpeg at export.
+- **Tools menu**: Scopes (waveform, RGB parade, vectorscope, histogram), History and Markers panels, SRT caption import/export, silence detection / removal and scene-edit detection (FFmpeg).
 
 ## Shortcuts
 
@@ -35,7 +39,14 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 | Home / End | Go to start / end |
 | I / O | Mark in / out |
 | M | Add marker |
-| V / C | Selection / Razor tool |
+| V A Shift+A B N R C Y U P H Z T | Select, Track fwd/bwd, Ripple, Rolling, Rate, Razor, Slip, Slide, Pen, Hand, Zoom, Type |
+| S | Toggle snapping |
+| , / . | Insert / Overwrite |
+| ; / ' | Lift / Extract |
+| E | Extend edit |
+| Ctrl+C / X / V, Shift+V | Copy / cut / paste, paste insert |
+| Ctrl+Shift+V, Ctrl+Alt+Backspace | Paste / remove attributes |
+| Ctrl+Shift+K | Add edit on all tracks |
 | Ctrl+K | Split at playhead |
 | Del / Shift+Del | Delete / ripple delete |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -48,3 +59,6 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 
 - No audio playback while editing (audio is mixed at export; waveforms are illustrative).
 - Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based.
+- Not implemented / placeholders: Frame.io, Team Projects, Productions, Adobe Fonts, Generative Extend, Content-Aware Fill, Roto Brush, Cinema4D renderer, Media Intelligence search, 3D camera tracker, Mocha, Dynamic Link, AAF/OMF, Morph Cut, Auto Reframe, speech transcription / filler-word detection (caption list is manual or SRT import), Enhance Speech (approximated by FFmpeg filters only at export), audio mixers and automation.
+- Also not implemented: smart bins/sub-bins, relink/project manager, proxies, interpret footage, merge clips, subclips, nesting, multicam, adjustment layers, HSL secondary and LUT import, comparison view, masks/tracking, stabilization, time remapping curves, MOGRT-style templates, After Effects expressions engine, graph editor, 3D layers/camera/light, puppet/brush tools, and the AE render queue. The Pen tool is a status-note stub.
+- Effects/transitions/blend modes are CPU-rendered, shown in preview and export; audio effects and captions apply only via export/lists (captions are not burned in).

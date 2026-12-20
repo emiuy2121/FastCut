@@ -404,6 +404,8 @@ pub struct Project {
     pub in_pt: Option<f64>,
     pub out_pt: Option<f64>,
     pub next_id: Id,
+    #[serde(default)]
+    pub captions: Vec<(f64, f64, String)>,
 }
 
 impl Project {
@@ -424,6 +426,7 @@ impl Project {
             in_pt: None,
             out_pt: None,
             next_id: 1,
+            captions: Vec::new(),
         }
     }
 
@@ -723,6 +726,18 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_range_and_open_gap() {
+        let mut p = Project::sample();
+        let end = p.tracks[0].clips.last().map(|c| c.end()).unwrap();
+        p.clear_range(0, 1.0, 2.0);
+        assert!(p.clip_at(0, 1.5).is_none());
+        assert!(p.clip_at(0, 0.5).is_some());
+        p.open_gap(&[0], 0.5, 1.0);
+        let e2 = p.tracks[0].clips.iter().map(|c| c.end()).fold(0.0, f64::max);
+        assert!(e2 >= end);
+    }
 
     #[test]
     fn split_preserves_total_and_src_in() {

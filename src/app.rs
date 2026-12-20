@@ -68,6 +68,7 @@ impl Tool {
 pub enum Msg {
     Imported(MediaItem, Option<Arc<Frame>>),
     Thumb(Id, Option<Arc<Frame>>),
+    Detected(crate::tools::Detect),
 }
 
 pub struct App {
@@ -119,6 +120,8 @@ pub struct App {
     pub gfx_drag: Option<(Id, usize, f32)>,
     pub clipboard: Vec<crate::edit_ops::ClipEntry>,
     pub track_h: u8,
+    pub tools: crate::tools::ToolsState,
+    pub silences: Vec<(Id, f64, f64)>,
 }
 
 impl App {
@@ -172,6 +175,8 @@ impl App {
             gfx_drag: None,
             clipboard: Vec::new(),
             track_h: 1,
+            tools: Default::default(),
+            silences: Vec::new(),
         }
     }
 
@@ -338,6 +343,7 @@ impl App {
                         self.upload_thumb(ctx, id, &t);
                     }
                 }
+                Msg::Detected(d) => self.on_detected(d),
                 Msg::Thumb(id, f) => {
                     if let Some(f) = f {
                         self.upload_thumb(ctx, id, &f);
@@ -759,6 +765,7 @@ impl App {
                     }
                 }
             });
+            ui.menu_button("Tools", |ui| self.tools_menu(ui));
             ui.menu_button("View", |ui| {
                 ui.checkbox(&mut self.snap, "Snapping");
                 ui.menu_button("Preview Resolution", |ui| {
@@ -847,6 +854,10 @@ impl eframe::App for App {
             Workspace::Export => {
                 egui::CentralPanel::default().frame(panel_frame()).show_inside(ui, |ui| self.export_ui(ui));
             }
+        }
+        let dims = (self.renderer.w, self.renderer.h);
+        if dims.0 > 0 {
+            self.tool_windows(&ctx, dims);
         }
         self.end_frame(&ctx);
     }

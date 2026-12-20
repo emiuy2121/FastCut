@@ -17,7 +17,7 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 
 ## Features
 
-- **Workspaces** (top tabs): Import, Edit, Color, Graphics, Export.
+- **Workspaces** (top tabs): Import, Edit, Color, Graphics, Export. In Edit and Color, use View to float the Project, Inspector and Timeline panels; close a floating panel or choose Dock all panels to restore it.
 - **Project panel**: bins, search, thumbnails, drag media to the timeline or double-click to append. Test bars and color mattes are built in.
 - **Program/Source monitors**: decoded source and sequence preview, scrub bar, timecode, step/play, in/out marks, preview resolution (Full by default, 1/2, 1/4) and Fit/100%/200% viewing zoom. The source monitor follows the sequence playhead.
 - **Timeline**: 3 video + 3 audio tracks; move (across tracks), trim, razor/split, delete and ripple delete, linked A/V clips, snapping, markers, zoom, track mute/lock, waveform display, level meter.
@@ -60,7 +60,7 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 ## Limitations
 
 - Audio playback is rendered through FFmpeg in 30 s windows (needs FFmpeg; startup latency depends on the mix; plays at 1x only; mixer changes apply on next play). Waveforms are illustrative.
-- Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based on a 16:9 canvas. Playback can drop frames and high-resolution preview can be slow. Source preview follows the sequence playhead rather than an independent source transport. Panels are resizable but not dockable.
+- Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based on a 16:9 canvas. Playback can drop frames and high-resolution preview can be slow. Source preview follows the sequence playhead rather than an independent source transport. Floating panels return to their original position rather than docking at arbitrary edges.
 - Not implemented / placeholders: Frame.io, Team Projects, Productions, Adobe Fonts, Generative Extend, Content-Aware Fill, Roto Brush, Cinema4D renderer, Media Intelligence search, 3D camera tracker, Mocha, Dynamic Link, AAF/OMF, Morph Cut, Auto Reframe, speech transcription / filler-word detection (caption list is manual or SRT import), Enhance Speech (approximated by FFmpeg filters only at export), mixer automation.
 - Also not implemented: smart bins/sub-bins, relink/project manager, proxies, interpret footage, merge clips, subclips, nesting, multicam, HSL secondary and LUT import, comparison view, masks/tracking, stabilization, time remapping curves, MOGRT-style templates, After Effects expressions engine, graph editor, 3D layers/camera/light, puppet/brush tools, and the AE render queue. The Pen tool is a status-note stub.
 - Effects/transitions/blend modes are CPU-rendered, shown in preview and export; audio effects are included in the FFmpeg preview mix and export. Captions are managed in a list and are not burned in.

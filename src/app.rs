@@ -108,6 +108,9 @@ pub struct App {
     pub source_tex: Option<egui::TextureHandle>,
     pub source_rendered: Option<(Id, i64, u64)>,
     pub preview_zoom: u8,
+    pub float_project: bool,
+    pub float_inspector: bool,
+    pub float_timeline: bool,
     pub rendered: Option<(Project, f64, usize, u64)>,
     pub preview_div: usize,
 
@@ -170,6 +173,9 @@ impl App {
             source_tex: None,
             source_rendered: None,
             preview_zoom: 0,
+            float_project: false,
+            float_inspector: false,
+            float_timeline: false,
             rendered: None,
             preview_div: 1,
             thumbs: HashMap::new(),
@@ -811,6 +817,17 @@ impl App {
             ui.menu_button("Tools", |ui| self.tools_menu(ui));
             ui.menu_button("View", |ui| {
                 ui.checkbox(&mut self.snap, "Snapping");
+                ui.separator();
+                ui.checkbox(&mut self.float_project, "Float Project panel");
+                ui.checkbox(&mut self.float_inspector, "Float Inspector panel");
+                ui.checkbox(&mut self.float_timeline, "Float Timeline panel");
+                if ui.button("Dock all panels").clicked() {
+                    self.float_project = false;
+                    self.float_inspector = false;
+                    self.float_timeline = false;
+                    ui.close();
+                }
+                ui.separator();
                 ui.menu_button("Preview Resolution", |ui| {
                     for (d, l) in [(1, "Full"), (2, "1/2"), (4, "1/4")] {
                         if ui.selectable_label(self.preview_div == d, l).clicked() {
@@ -876,10 +893,35 @@ impl eframe::App for App {
 
         match self.workspace {
             Workspace::Edit | Workspace::Color => {
-                egui::Panel::bottom("timeline").resizable(true).default_size(330.0).min_size(200.0).frame(panel_frame()).show_inside(ui, |ui| self.timeline_ui(ui));
-                egui::Panel::left("project").resizable(true).default_size(330.0).min_size(220.0).frame(panel_frame()).show_inside(ui, |ui| self.project_panel(ui));
-                egui::Panel::right("right").resizable(true).default_size(if self.workspace == Workspace::Color { 400.0 } else { 350.0 }).min_size(280.0).frame(panel_frame()).show_inside(ui, |ui| self.right_panel(ui));
+                if !self.float_timeline {
+                    egui::Panel::bottom("timeline").resizable(true).default_size(330.0).min_size(200.0).frame(panel_frame()).show_inside(ui, |ui| self.timeline_ui(ui));
+                }
+                if !self.float_project {
+                    egui::Panel::left("project").resizable(true).default_size(330.0).min_size(220.0).frame(panel_frame()).show_inside(ui, |ui| self.project_panel(ui));
+                }
+                if !self.float_inspector {
+                    egui::Panel::right("right").resizable(true).default_size(if self.workspace == Workspace::Color { 400.0 } else { 350.0 }).min_size(280.0).frame(panel_frame()).show_inside(ui, |ui| self.right_panel(ui));
+                }
                 egui::CentralPanel::default().frame(panel_frame()).show_inside(ui, |ui| self.monitor_ui(ui, true));
+
+                if self.float_project {
+                    let mut open = true;
+                    egui::Window::new("Project").id(egui::Id::new("floating_project")).open(&mut open)
+                        .default_size([330.0, 400.0]).min_width(220.0).show(&ctx, |ui| self.project_panel(ui));
+                    self.float_project = open;
+                }
+                if self.float_inspector {
+                    let mut open = true;
+                    egui::Window::new("Inspector").id(egui::Id::new("floating_inspector")).open(&mut open)
+                        .default_size([350.0, 500.0]).min_width(280.0).show(&ctx, |ui| self.right_panel(ui));
+                    self.float_inspector = open;
+                }
+                if self.float_timeline {
+                    let mut open = true;
+                    egui::Window::new("Timeline").id(egui::Id::new("floating_timeline")).open(&mut open)
+                        .default_size([900.0, 330.0]).min_size([400.0, 200.0]).show(&ctx, |ui| self.timeline_ui(ui));
+                    self.float_timeline = open;
+                }
             }
             Workspace::Import => {
                 egui::Panel::right("import_src").resizable(true).default_size(520.0).frame(panel_frame()).show_inside(ui, |ui| {

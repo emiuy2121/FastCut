@@ -69,9 +69,33 @@ impl Renderer {
                     }
                 }
                 ClipKind::Graphics(comp) => {
+                    if clip.x.adjustment {
+                        self.draw_adjustment(clip);
+                        continue;
+                    }
                     let ct = (t - clip.start) as f32;
                     self.draw_comp(comp, ct, clip.opacity);
                 }
+            }
+        }
+    }
+
+    /// Adjustment layer: grade + effects applied to everything composited below it.
+    fn draw_adjustment(&mut self, clip: &Clip) {
+        let (w, h) = (self.w, self.h);
+        self.scratch.clear();
+        self.scratch.extend_from_slice(&self.buf);
+        if !clip.grade.is_identity() {
+            clip.grade.build_lut(&mut self.lut);
+            self.lut.apply(&mut self.scratch);
+        }
+        for e in &clip.x.fx {
+            crate::fx::apply(e, &mut self.scratch, &mut self.tmp, w, h);
+        }
+        let opq = (clip.opacity.clamp(0.0, 1.0) * 256.0) as u32;
+        for (d, s) in self.buf.chunks_exact_mut(4).zip(self.scratch.chunks_exact(4)) {
+            for c in 0..3 {
+                d[c] = ((d[c] as u32 * (256 - opq) + s[c] as u32 * opq) >> 8) as u8;
             }
         }
     }

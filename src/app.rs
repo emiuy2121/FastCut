@@ -693,6 +693,11 @@ impl App {
     }
 
     pub fn target_media_clip(&self) -> Option<Id> {
+        if let Some(c) = self.sel_clip.and_then(|id| self.project.clip(id)) {
+            if c.x.adjustment {
+                return Some(c.id);
+            }
+        }
         let ok = |id: Id| matches!(self.project.clip(id).map(|c| &c.kind), Some(ClipKind::Media(_)));
         if let Some(id) = self.sel_clip.filter(|id| ok(*id)) {
             let c = self.project.clip(id)?;

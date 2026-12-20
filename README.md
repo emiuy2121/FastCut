@@ -29,6 +29,7 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 - **Clipboard**: copy/cut/paste, paste insert, paste attributes, remove attributes.
 - **Controls tab**: speed/reverse, 14 blend modes, label colors, in/out transitions (dissolve, dip, push, slide, wipe, iris, barn doors, zoom), 18 video effects (blur, sharpen, vignette, pixelate, mirror, glow, chroma key, luma key, crop, RGB split…), Essential-Sound-style audio controls (volume, pan, fades, EQ, denoise, compressor, limiter, reverb, echo, pitch, loudness, auto-duck) rendered through FFmpeg at export.
 - **Audio**: real playback (FFmpeg-rendered mix incl. effects and auto-duck), Audio Track Mixer (volume, pan, mute, solo, master).
+- **Adjustment layers** (Tools menu): grade and effects applied to everything below.
 - **Tools menu**: Scopes (waveform, RGB parade, vectorscope, histogram), History and Markers panels, SRT caption import/export, silence detection / removal and scene-edit detection (FFmpeg).
 
 ## Shortcuts
@@ -61,5 +62,5 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 - Audio playback is rendered through FFmpeg in 30 s windows (needs ffmpeg; ~0.5 s start latency; plays at 1x only; mixer changes apply on next play). Waveforms are illustrative.
 - Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based.
 - Not implemented / placeholders: Frame.io, Team Projects, Productions, Adobe Fonts, Generative Extend, Content-Aware Fill, Roto Brush, Cinema4D renderer, Media Intelligence search, 3D camera tracker, Mocha, Dynamic Link, AAF/OMF, Morph Cut, Auto Reframe, speech transcription / filler-word detection (caption list is manual or SRT import), Enhance Speech (approximated by FFmpeg filters only at export), audio mixers and automation.
-- Also not implemented: smart bins/sub-bins, relink/project manager, proxies, interpret footage, merge clips, subclips, nesting, multicam, adjustment layers, HSL secondary and LUT import, comparison view, masks/tracking, stabilization, time remapping curves, MOGRT-style templates, After Effects expressions engine, graph editor, 3D layers/camera/light, puppet/brush tools, and the AE render queue. The Pen tool is a status-note stub.
+- Also not implemented: smart bins/sub-bins, relink/project manager, proxies, interpret footage, merge clips, subclips, nesting, multicam, HSL secondary and LUT import, comparison view, masks/tracking, stabilization, time remapping curves, MOGRT-style templates, After Effects expressions engine, graph editor, 3D layers/camera/light, puppet/brush tools, and the AE render queue. The Pen tool is a status-note stub.
 - Effects/transitions/blend modes are CPU-rendered, shown in preview and export; audio effects and captions apply only via export/lists (captions are not burned in).

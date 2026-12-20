@@ -170,6 +170,20 @@ impl App {
             self.detect(false);
             ui.close();
         }
+        ui.separator();
+        if ui.button("Add adjustment layer at playhead").clicked() {
+            match self.project.add_graphics_clip(Comp::default(), "Adjustment Layer", self.playhead, 5.0) {
+                Some(id) => {
+                    if let Some(c) = self.project.clip_mut(id) {
+                        c.x.adjustment = true;
+                    }
+                    self.sel_clip = Some(id);
+                    self.status = "Adjustment layer added - grade it in the Lumetri tab or add effects".into();
+                }
+                None => self.status = "No free video track at the playhead".into(),
+            }
+            ui.close();
+        }
     }
 
     fn sel_media_path(&self) -> Option<(Id, String)> {

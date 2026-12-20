@@ -373,11 +373,13 @@ pub struct ClipX {
     pub label: u8,
     pub reverse: bool,
     pub audio: AudioFx,
+    #[serde(default)]
+    pub adjustment: bool,
 }
 
 impl Default for ClipX {
     fn default() -> Self {
-        Self { speed: 1.0, blend: Blend::Normal, fx: vec![], trans_in: None, trans_out: None, label: 0, reverse: false, audio: AudioFx::default() }
+        Self { speed: 1.0, blend: Blend::Normal, fx: vec![], trans_in: None, trans_out: None, label: 0, reverse: false, audio: AudioFx::default(), adjustment: false }
     }
 }
 

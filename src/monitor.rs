@@ -68,11 +68,7 @@ impl App {
             let key = (m.id, (t * STREAM_FPS).round() as i64, self.media.revision());
             if let Some(frame) = frame {
                 if self.source_rendered != Some(key) {
-                    let image = egui::ColorImage::from_rgba_unmultiplied([frame.w, frame.h], &frame.rgba);
-                    match &mut self.source_tex {
-                        Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
-                        None => self.source_tex = Some(ui.ctx().load_texture("source", image, egui::TextureOptions::LINEAR)),
-                    }
+                    upload_frame(ui.ctx(), "source", &mut self.source_tex, &mut self.source_images, [frame.w, frame.h], &frame.rgba, false);
                     self.source_rendered = Some(key);
                 }
             }

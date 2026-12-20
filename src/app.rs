@@ -106,6 +106,8 @@ pub struct App {
     pub media: PreviewMedia,
     pub tex: Option<egui::TextureHandle>,
     pub source_tex: Option<egui::TextureHandle>,
+    pub preview_images: Vec<Arc<egui::ColorImage>>,
+    pub source_images: Vec<Arc<egui::ColorImage>>,
     pub source_rendered: Option<(Id, i64, u64)>,
     pub preview_zoom: u8,
     pub float_project: bool,
@@ -171,6 +173,8 @@ impl App {
             media: PreviewMedia::new(cc.egui_ctx.clone()),
             tex: None,
             source_tex: None,
+            preview_images: Vec::new(),
+            source_images: Vec::new(),
             source_rendered: None,
             preview_zoom: 0,
             float_project: false,
@@ -686,11 +690,7 @@ impl App {
         self.media.error = None;
         self.renderer.resize(w, h);
         self.renderer.render(&self.project, self.playhead, &mut self.media);
-        let img = egui::ColorImage::from_rgba_premultiplied([w, h], &self.renderer.buf);
-        match &mut self.tex {
-            Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-            None => self.tex = Some(ctx.load_texture("program", img, egui::TextureOptions::LINEAR)),
-        }
+        upload_frame(ctx, "program", &mut self.tex, &mut self.preview_images, [w, h], &self.renderer.buf, true);
         let keep = match &self.rendered {
             Some((p, ..)) if *p == self.project => None,
             _ => Some(self.project.clone()),

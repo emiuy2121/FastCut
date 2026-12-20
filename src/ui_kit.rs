@@ -1,4 +1,5 @@
 use eframe::egui::{self, vec2, Color32, Pos2, Rect, Response, Sense, Stroke, Ui};
+use std::sync::Arc;
 
 pub const BG: Color32 = Color32::from_rgb(22, 22, 22);
 pub const PANEL: Color32 = Color32::from_rgb(35, 35, 35);
@@ -47,6 +48,39 @@ pub fn apply_theme(ctx: &egui::Context) {
 
 pub fn panel_frame() -> egui::Frame {
     egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(6))
+}
+
+/// Reuse upload buffers once egui has consumed their previous texture update.
+pub fn upload_frame(
+    ctx: &egui::Context,
+    name: &str,
+    texture: &mut Option<egui::TextureHandle>,
+    pool: &mut Vec<Arc<egui::ColorImage>>,
+    size: [usize; 2],
+    rgba: &[u8],
+    premultiplied: bool,
+) {
+    pool.retain(|image| image.resolution() == size);
+    let index = match pool.iter().position(|image| Arc::strong_count(image) == 1 && Arc::weak_count(image) == 0) {
+        Some(index) => index,
+        None => {
+            pool.push(Arc::new(egui::ColorImage::new(size, vec![Color32::TRANSPARENT; size[0] * size[1]])));
+            pool.len() - 1
+        }
+    };
+    let image = Arc::get_mut(&mut pool[index]).expect("selected frame buffer must be unique");
+    for (out, pixel) in image.pixels_mut().iter_mut().zip(rgba.chunks_exact(4)) {
+        *out = if premultiplied {
+            Color32::from_rgba_premultiplied(pixel[0], pixel[1], pixel[2], pixel[3])
+        } else {
+            Color32::from_rgba_unmultiplied(pixel[0], pixel[1], pixel[2], pixel[3])
+        };
+    }
+    let image = egui::ImageData::Color(pool[index].clone());
+    match texture {
+        Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+        None => *texture = Some(ctx.load_texture(name, image, egui::TextureOptions::LINEAR)),
+    }
 }
 
 pub fn timecode(t: f64, fps: f64) -> String {
@@ -364,4 +398,41 @@ pub fn section_header(ui: &mut Ui, title: &str) {
         egui::FontId::proportional(13.0),
         Color32::WHITE,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_upload_reuses_released_buffer() {
+        let ctx = egui::Context::default();
+        let mut texture = None;
+        let mut pool = Vec::new();
+        let rgba = [255, 0, 0, 255, 0, 255, 0, 255];
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                upload_frame(ui.ctx(), "test", &mut texture, &mut pool, [2, 1], &rgba, false);
+            });
+            output.textures_delta.clear();
+            drop(output);
+        }
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool[0].pixels(), [Color32::RED, Color32::GREEN]);
+    }
+
+    #[test]
+    fn preview_upload_does_not_change_pending_frame() {
+        let ctx = egui::Context::default();
+        let mut texture = None;
+        let mut pool = Vec::new();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            upload_frame(ui.ctx(), "test-pending", &mut texture, &mut pool, [1, 1], &[255, 0, 0, 255], false);
+            upload_frame(ui.ctx(), "test-pending", &mut texture, &mut pool, [1, 1], &[0, 255, 0, 255], false);
+        });
+        assert_eq!(pool.len(), 2);
+        assert_eq!(pool[0].pixels(), [Color32::RED]);
+        assert_eq!(pool[1].pixels(), [Color32::GREEN]);
+        output.textures_delta.clear();
+    }
 }

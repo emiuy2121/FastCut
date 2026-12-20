@@ -146,12 +146,13 @@ pub struct VideoStream {
     cur_t: f64,
     buf: Vec<u8>,
     cached: Option<Arc<Frame>>,
+    spare_frames: Vec<Arc<Frame>>,
 }
 
 impl VideoStream {
     pub fn new(path: &str, src_w: u32, src_h: u32, bw: usize, bh: usize) -> Self {
         let (w, h) = fit(src_w as usize, src_h as usize, bw, bh);
-        Self { path: path.into(), w, h, child: None, cur_t: -1.0, buf: vec![0; w * h * 4], cached: None }
+        Self { path: path.into(), w, h, child: None, cur_t: -1.0, buf: vec![0; w * h * 4], cached: None, spare_frames: Vec::new() }
     }
 
     fn open(&mut self, t: f64) -> bool {
@@ -218,7 +219,16 @@ impl VideoStream {
             }
             got = true;
         }
-        let frame = Arc::new(Frame { w: self.w, h: self.h, rgba: self.buf.clone() });
+        if let Some(previous) = self.cached.take() {
+            self.spare_frames.push(previous);
+        }
+        let frame = if let Some(index) = self.spare_frames.iter().position(|frame| Arc::strong_count(frame) == 1 && Arc::weak_count(frame) == 0) {
+            let mut frame = self.spare_frames.swap_remove(index);
+            Arc::get_mut(&mut frame).unwrap().rgba.copy_from_slice(&self.buf);
+            frame
+        } else {
+            Arc::new(Frame { w: self.w, h: self.h, rgba: self.buf.clone() })
+        };
         self.cached = Some(frame.clone());
         Some(frame)
     }
@@ -408,6 +418,15 @@ mod tests {
             let seek = stream.frame_at(0.0).expect("backward seek");
             assert_eq!(first.rgba, seek.rgba);
             drop(stream);
+
+            let mut reuse = VideoStream::new(path.to_str().unwrap(), 128, 72, 128, 72);
+            let frame = reuse.frame_at(0.0).expect("first reusable frame");
+            let allocation = Arc::as_ptr(&frame) as usize;
+            drop(frame);
+            let next = reuse.frame_at(1.0 / STREAM_FPS).expect("next reusable frame");
+            assert_eq!(allocation, Arc::as_ptr(&next) as usize, "frame allocation should be reused");
+            drop(next);
+            drop(reuse);
 
             let item = MediaItem {
                 id: 1, name: "test".into(), path: path.to_string_lossy().into_owned(), kind: MediaKind::Video,

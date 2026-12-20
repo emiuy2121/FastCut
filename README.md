@@ -59,8 +59,8 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 
 ## Limitations
 
-- Audio playback is rendered through FFmpeg in 30 s windows (needs ffmpeg; ~0.5 s start latency; plays at 1x only; mixer changes apply on next play). Waveforms are illustrative.
+- Audio playback is rendered through FFmpeg in 30 s windows (needs FFmpeg; startup latency depends on the mix; plays at 1x only; mixer changes apply on next play). Waveforms are illustrative.
 - Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based on a 16:9 canvas. Playback can drop frames and high-resolution preview can be slow. Source preview follows the sequence playhead rather than an independent source transport. Panels are resizable but not dockable.
 - Not implemented / placeholders: Frame.io, Team Projects, Productions, Adobe Fonts, Generative Extend, Content-Aware Fill, Roto Brush, Cinema4D renderer, Media Intelligence search, 3D camera tracker, Mocha, Dynamic Link, AAF/OMF, Morph Cut, Auto Reframe, speech transcription / filler-word detection (caption list is manual or SRT import), Enhance Speech (approximated by FFmpeg filters only at export), mixer automation.
 - Also not implemented: smart bins/sub-bins, relink/project manager, proxies, interpret footage, merge clips, subclips, nesting, multicam, HSL secondary and LUT import, comparison view, masks/tracking, stabilization, time remapping curves, MOGRT-style templates, After Effects expressions engine, graph editor, 3D layers/camera/light, puppet/brush tools, and the AE render queue. The Pen tool is a status-note stub.
-- Effects/transitions/blend modes are CPU-rendered, shown in preview and export; audio effects and captions apply only via export/lists (captions are not burned in).
+- Effects/transitions/blend modes are CPU-rendered, shown in preview and export; audio effects are included in the FFmpeg preview mix and export. Captions are managed in a list and are not burned in.

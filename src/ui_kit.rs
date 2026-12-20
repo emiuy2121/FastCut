@@ -99,6 +99,11 @@ pub enum Icon {
     Up,
     Down,
     Duplicate,
+    Import,
+    Bars,
+    Matte,
+    ChevronDown,
+    ChevronRight,
 }
 
 pub fn icon_button(ui: &mut Ui, icon: Icon, active: bool, size: f32, tip: &str) -> Response {
@@ -302,6 +307,31 @@ pub fn draw_icon(p: &egui::Painter, icon: Icon, r: Rect, col: Color32) {
         Icon::Duplicate => {
             p.rect_stroke(Rect::from_min_max(r.min, Pos2::new(r.right() - w * 0.25, r.bottom() - h * 0.25)), 1.0, s, egui::StrokeKind::Inside);
             p.rect_stroke(Rect::from_min_max(Pos2::new(r.left() + w * 0.25, r.top() + h * 0.25), r.max), 1.0, s, egui::StrokeKind::Inside);
+        }
+        Icon::Import => {
+            p.line_segment([Pos2::new(r.left(), c.y), r.left_bottom()], s);
+            p.line_segment([r.left_bottom(), r.right_bottom()], s);
+            p.line_segment([r.right_bottom(), Pos2::new(r.right(), c.y)], s);
+            p.line_segment([Pos2::new(c.x, r.top()), Pos2::new(c.x, c.y + h * 0.2)], s);
+            p.line_segment([Pos2::new(c.x - w * 0.2, c.y), Pos2::new(c.x, c.y + h * 0.2)], s);
+            p.line_segment([Pos2::new(c.x, c.y + h * 0.2), Pos2::new(c.x + w * 0.2, c.y)], s);
+        }
+        Icon::Bars => {
+            for i in 0..4 {
+                let x = r.left() + i as f32 * w * 0.25;
+                p.rect_filled(Rect::from_min_size(Pos2::new(x, r.top()), vec2(w * 0.2, h)), 0.0, col.gamma_multiply(0.35 + i as f32 * 0.2));
+            }
+        }
+        Icon::Matte => {
+            p.rect_filled(r, 1.0, col);
+        }
+        Icon::ChevronDown => {
+            p.line_segment([Pos2::new(r.left(), r.top() + h * 0.3), Pos2::new(c.x, r.bottom() - h * 0.2)], s);
+            p.line_segment([Pos2::new(c.x, r.bottom() - h * 0.2), Pos2::new(r.right(), r.top() + h * 0.3)], s);
+        }
+        Icon::ChevronRight => {
+            p.line_segment([Pos2::new(r.left() + w * 0.3, r.top()), Pos2::new(r.right() - w * 0.2, c.y)], s);
+            p.line_segment([Pos2::new(r.right() - w * 0.2, c.y), Pos2::new(r.left() + w * 0.3, r.bottom())], s);
         }
     }
 }

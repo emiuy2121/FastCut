@@ -411,7 +411,12 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(timecode(self.playhead, self.project.fps)).color(ACCENT).monospace().size(18.0));
             for (l, k) in new_layer_kinds() {
-                if ui.small_button(format!("+ {l}")).clicked() {
+                let icon = match &k {
+                    LayerKind::Text { .. } => Icon::Type,
+                    LayerKind::Rect { .. } => Icon::Rectangle,
+                    LayerKind::Ellipse { .. } => Icon::Ellipse,
+                };
+                if icon_button(ui, icon, false, 24.0, &format!("Add {l} layer")).clicked() {
                     self.add_layer(k, l);
                 }
             }
@@ -485,7 +490,7 @@ impl App {
             let namer = Rect::from_min_max(pos2(rect.left() + 58.0, y), pos2(rect.left() + name_w - 62.0, y + row_h));
             let blendr = Rect::from_min_max(pos2(rect.left() + name_w - 60.0, y), pos2(rect.left() + name_w - 2.0, y + row_h));
             draw_icon(&head, Icon::Eye, eye, if vis { Color32::WHITE } else { Color32::from_gray(80) });
-            head.text(arrow.center(), Align2::CENTER_CENTER, if expanded { "v" } else { ">" }, FontId::monospace(12.0), TEXT_DIM);
+            draw_icon(&head, if expanded { Icon::ChevronDown } else { Icon::ChevronRight }, arrow.shrink(5.0), TEXT_DIM);
             head.rect_filled(Rect::from_min_size(pos2(rect.left() + 42.0, y + 6.0), vec2(12.0, 12.0)), 2.0, Color32::from_rgb(col[0], col[1], col[2]));
             head.with_clip_rect(namer).text(namer.left_center(), Align2::LEFT_CENTER, &name, FontId::proportional(12.5), Color32::WHITE);
             head.text(blendr.left_center(), Align2::LEFT_CENTER, blend.label(), FontId::proportional(11.0), ACCENT);

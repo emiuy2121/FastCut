@@ -14,18 +14,19 @@ impl App {
             ui.label(egui::RichText::new(format!("{n} items")).color(TEXT_DIM));
         });
         ui.horizontal(|ui| {
-            if ui.button("Import…").on_hover_text("Import media (Ctrl+I) – or drop files here").clicked() {
+            if icon_button(ui, Icon::Import, false, 26.0, "Import media (Ctrl+I), or drop files here").clicked() {
                 self.import_dialog();
             }
-            if ui.button("+ Bars").on_hover_text("New color bars").clicked() {
+            if icon_button(ui, Icon::Bars, false, 26.0, "Add color bars").clicked() {
                 self.project.add_generated("Color Bars", MediaKind::Bars, 5.0);
             }
-            if ui.button("+ Matte").on_hover_text("New color matte").clicked() {
-                let n = self.project.media.len() as u8;
-                let c = [(40 + n * 37) % 200, (90 + n * 53) % 200, (140 + n * 29) % 220];
+            if icon_button(ui, Icon::Matte, false, 26.0, "Add color matte").clicked() {
+                let n = self.project.media.len();
+                let c = [((40 + n * 37) % 200) as u8, ((90 + n * 53) % 200) as u8, ((140 + n * 29) % 220) as u8];
                 self.project.add_generated("Color Matte", MediaKind::Matte(c), 5.0);
             }
-            if ui.add_enabled(self.sel_media.is_some(), egui::Button::new("Delete")).clicked() {
+            let delete = ui.add_enabled_ui(self.sel_media.is_some(), |ui| icon_button(ui, Icon::Trash, false, 26.0, "Delete selected media")).inner;
+            if delete.clicked() {
                 if let Some(id) = self.sel_media.take() {
                     self.project.media.retain(|m| m.id != id);
                     for t in &mut self.project.tracks {
@@ -57,8 +58,8 @@ impl App {
                 for bin in &bins {
                     let open = !self.closed_bins.contains(bin);
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-                    let tri = if open { "v" } else { ">" };
-                    ui.painter().text(r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, tri, FontId::monospace(12.0), TEXT_DIM);
+                    let chevron = egui::Rect::from_center_size(r.left_center() + vec2(11.0, 0.0), vec2(8.0, 8.0));
+                    draw_icon(ui.painter(), if open { Icon::ChevronDown } else { Icon::ChevronRight }, chevron, TEXT_DIM);
                     ui.painter().rect_filled(egui::Rect::from_min_size(r.left_center() + vec2(20.0, -5.0), vec2(14.0, 10.0)), 2.0, Color32::from_rgb(160, 160, 160));
                     ui.painter().text(r.left_center() + vec2(42.0, 0.0), Align2::LEFT_CENTER, bin, FontId::proportional(13.0), TEXT);
                     if resp.clicked() {

@@ -20,6 +20,7 @@ pub struct ToolsState {
     pub history: bool,
     pub markers: bool,
     pub captions: bool,
+    pub mixer: bool,
     pub scope_mode: Option<ScopeMode>,
     pub scope_tex: Option<egui::TextureHandle>,
     pub sil_db: f32,
@@ -152,6 +153,7 @@ impl App {
     pub fn tools_menu(&mut self, ui: &mut egui::Ui) {
         ui.checkbox(&mut self.tools.scopes, "Scopes (waveform / vectorscope / parade / histogram)");
         ui.checkbox(&mut self.tools.history, "History panel");
+        ui.checkbox(&mut self.tools.mixer, "Audio Track Mixer");
         ui.checkbox(&mut self.tools.markers, "Markers panel");
         ui.checkbox(&mut self.tools.captions, "Captions / Text-based editing");
         ui.checkbox(&mut self.tools.compare, "Comparison view (split before/after)");
@@ -290,6 +292,25 @@ impl App {
                 }
             });
             self.tools.scopes = open;
+        }
+        if self.tools.mixer {
+            let mut open = true;
+            egui::Window::new("Audio Track Mixer").open(&mut open).default_size([340.0, 220.0]).show(ctx, |ui| {
+                ui.checkbox(&mut self.audio.enabled, "Audio playback");
+                ui.add(egui::Slider::new(&mut self.audio.master, 0.0..=1.5).text("Master"));
+                ui.separator();
+                for tr in self.project.tracks.iter_mut().filter(|t| t.kind == TrackKind::Audio) {
+                    ui.horizontal(|ui| {
+                        ui.label(&tr.name);
+                        ui.toggle_value(&mut tr.muted, "M");
+                        ui.toggle_value(&mut tr.solo, "S");
+                        ui.add(egui::Slider::new(&mut tr.gain, 0.0..=2.0).text("Vol"));
+                        ui.add(egui::Slider::new(&mut tr.pan, -1.0..=1.0).text("Pan"));
+                    });
+                }
+                ui.label(egui::RichText::new("Changes apply on next play/export (rendered via FFmpeg).").color(TEXT_DIM).size(11.0));
+            });
+            self.tools.mixer = open;
         }
         if self.tools.history {
             let mut open = true;

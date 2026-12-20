@@ -52,6 +52,16 @@ pub struct Track {
     pub muted: bool,
     pub locked: bool,
     pub clips: Vec<Clip>,
+    #[serde(default = "one_f32")]
+    pub gain: f32,
+    #[serde(default)]
+    pub pan: f32,
+    #[serde(default)]
+    pub solo: bool,
+}
+
+fn one_f32() -> f32 {
+    1.0
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
@@ -412,10 +422,10 @@ impl Project {
     pub fn empty() -> Self {
         let mut tracks = Vec::new();
         for i in 1..=3 {
-            tracks.push(Track { name: format!("V{i}"), kind: TrackKind::Video, muted: false, locked: false, clips: vec![] });
+            tracks.push(Track { name: format!("V{i}"), kind: TrackKind::Video, muted: false, locked: false, clips: vec![], gain: 1.0, pan: 0.0, solo: false });
         }
         for i in 1..=3 {
-            tracks.push(Track { name: format!("A{i}"), kind: TrackKind::Audio, muted: false, locked: false, clips: vec![] });
+            tracks.push(Track { name: format!("A{i}"), kind: TrackKind::Audio, muted: false, locked: false, clips: vec![], gain: 1.0, pan: 0.0, solo: false });
         }
         Self {
             name: "Untitled".into(),

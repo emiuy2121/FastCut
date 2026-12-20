@@ -69,6 +69,7 @@ pub enum Msg {
     Imported(MediaItem, Option<Arc<Frame>>),
     Thumb(Id, Option<Arc<Frame>>),
     Detected(crate::tools::Detect),
+    AudioReady(u64, f64, Option<std::path::PathBuf>),
 }
 
 pub struct App {
@@ -122,6 +123,7 @@ pub struct App {
     pub track_h: u8,
     pub tools: crate::tools::ToolsState,
     pub silences: Vec<(Id, f64, f64)>,
+    pub audio: crate::audio::Audio,
 }
 
 impl App {
@@ -177,6 +179,7 @@ impl App {
             track_h: 1,
             tools: Default::default(),
             silences: Vec::new(),
+            audio: Default::default(),
         }
     }
 
@@ -344,6 +347,7 @@ impl App {
                     }
                 }
                 Msg::Detected(d) => self.on_detected(d),
+                Msg::AudioReady(g, t0, p) => self.on_audio_ready(g, t0, p),
                 Msg::Thumb(id, f) => {
                     if let Some(f) = f {
                         self.upload_thumb(ctx, id, &f);

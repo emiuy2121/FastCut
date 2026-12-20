@@ -67,7 +67,7 @@ pub struct Job {
 }
 
 /// ffmpeg audio filter chain for one clip (speed, EQ, dynamics, fades, pan...).
-fn audio_chain(c: &Clip, ms: i64, dur: f64) -> String {
+fn audio_chain(c: &Clip, tr: &Track, ms: i64, dur: f64) -> String {
     let a = &c.x.audio;
     let mut f = vec!["aresample=48000".to_string(), "aformat=channel_layouts=stereo".to_string()];
     let mut sp = c.x.speed;
@@ -123,7 +123,11 @@ fn audio_chain(c: &Clip, ms: i64, dur: f64) -> String {
     if a.fade_out > 0.0 {
         f.push(format!("afade=t=out:st={:.3}:d={}", (dur - a.fade_out as f64).max(0.0), a.fade_out));
     }
-    f.push(format!("volume={}", c.volume));
+    f.push(format!("volume={}", c.volume * tr.gain));
+    if tr.pan.abs() > 0.01 {
+        let (l, r) = ((1.0 - tr.pan.max(0.0)).clamp(0.0, 1.0), (1.0 + tr.pan.min(0.0)).clamp(0.0, 1.0));
+        f.push(format!("pan=stereo|c0={l:.3}*c0|c1={r:.3}*c1"));
+    }
     if a.loudnorm {
         f.push("loudnorm=I=-16:TP=-1.5:LRA=11".into());
     }
@@ -132,6 +136,54 @@ fn audio_chain(c: &Clip, ms: i64, dur: f64) -> String {
     }
     f.push(format!("adelay={ms}|{ms}"));
     f.join(",")
+}
+
+/// Builds ffmpeg audio inputs + filter graph for the range; output label is `[aout]`.
+/// `base` is the index of the first audio input in the final command.
+pub fn build_audio(project: &Project, t0: f64, t1: f64, base: usize) -> Option<(Vec<String>, String)> {
+    let mut args: Vec<String> = Vec::new();
+    let mut filters = Vec::new();
+    let (mut n, mut normal, mut ducked) = (0usize, Vec::new(), Vec::new());
+    let any_solo = project.tracks.iter().any(|t| t.kind == TrackKind::Audio && t.solo);
+    for tr in project.tracks.iter().filter(|t| t.kind == TrackKind::Audio && !t.muted && (!any_solo || t.solo)) {
+        for c in &tr.clips {
+            let ClipKind::Media(mid) = &c.kind else { continue };
+            let Some(m) = project.media(*mid) else { continue };
+            if !matches!(m.kind, MediaKind::Video | MediaKind::Audio) {
+                continue;
+            }
+            let eff = c.start.max(t0);
+            let end = c.end().min(t1);
+            if end - eff <= 0.01 {
+                continue;
+            }
+            let sp = c.x.speed;
+            args.extend(["-ss".into(), format!("{:.3}", c.src_in + (eff - c.start) * sp), "-t".into(), format!("{:.3}", (end - eff) * sp), "-i".into(), m.path.clone()]);
+            n += 1;
+            let ms = ((eff - t0) * 1000.0).round() as i64;
+            filters.push(format!("[{}:a]{}[a{n}]", base + n - 1, audio_chain(c, tr, ms, end - eff)));
+            if c.x.audio.duck { ducked.push(n) } else { normal.push(n) }
+        }
+    }
+    if n == 0 {
+        return None;
+    }
+    let dur = t1 - t0;
+    let mix = |ids: &[usize], out: &str| {
+        let ins: String = ids.iter().map(|i| format!("[a{i}]")).collect();
+        format!("{ins}amix=inputs={}:normalize=0:duration=longest,atrim=duration={dur:.3}[{out}]", ids.len())
+    };
+    if !ducked.is_empty() && !normal.is_empty() {
+        filters.push(mix(&normal, "dlg"));
+        filters.push(mix(&ducked, "mus"));
+        filters.push("[dlg]asplit[dlg1][dlg2]".into());
+        filters.push("[mus][dlg2]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duckd]".into());
+        filters.push("[dlg1][duckd]amix=inputs=2:normalize=0:duration=longest[aout]".into());
+    } else {
+        let all: Vec<usize> = (1..=n).collect();
+        filters.push(mix(&all, "aout"));
+    }
+    Some((args, filters.join(";")))
 }
 
 fn run_export(job: Job, prog: Arc<Progress>) -> Result<String, String> {
@@ -147,51 +199,15 @@ fn run_export(job: Job, prog: Arc<Progress>) -> Result<String, String> {
     if media::ffmpeg_available() && ext != "png" {
         let mut cmd = media::tool("ffmpeg");
         cmd.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{}x{}", job.w, job.h), "-r", &format!("{fps}"), "-i", "-"]);
-        let mut filters = Vec::new();
-        let (mut n, mut normal, mut ducked) = (0, Vec::new(), Vec::new());
-        for tr in job.project.tracks.iter().filter(|t| t.kind == TrackKind::Audio && !t.muted) {
-            for c in &tr.clips {
-                let ClipKind::Media(mid) = &c.kind else { continue };
-                let Some(m) = job.project.media(*mid) else { continue };
-                if !matches!(m.kind, MediaKind::Video | MediaKind::Audio) {
-                    continue;
-                }
-                let eff = c.start.max(job.t0);
-                let end = c.end().min(job.t1);
-                if end - eff <= 0.01 {
-                    continue;
-                }
-                let sp = c.x.speed;
-                cmd.args(["-ss", &format!("{:.3}", c.src_in + (eff - c.start) * sp), "-t", &format!("{:.3}", (end - eff) * sp), "-i", &m.path]);
-                n += 1;
-                let ms = ((eff - job.t0) * 1000.0).round() as i64;
-                filters.push(format!("[{n}:a]{}[a{n}]", audio_chain(c, ms, end - eff)));
-                if c.x.audio.duck { ducked.push(n) } else { normal.push(n) }
-            }
-        }
         let mut have_audio = false;
-        if n > 0 {
-            let dur = job.t1 - job.t0;
-            let mix = |ids: &[usize], out: &str| {
-                let ins: String = ids.iter().map(|i| format!("[a{i}]")).collect();
-                format!("{ins}amix=inputs={}:normalize=0:duration=longest,atrim=duration={dur:.3}[{out}]", ids.len())
-            };
-            if !ducked.is_empty() && !normal.is_empty() {
-                filters.push(mix(&normal, "dlg"));
-                filters.push(mix(&ducked, "mus"));
-                filters.push("[dlg]asplit[dlg1][dlg2]".into());
-                filters.push("[mus][dlg2]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duckd]".into());
-                filters.push("[dlg1][duckd]amix=inputs=2:normalize=0:duration=longest[aout]".into());
-            } else {
-                let all: Vec<usize> = (1..=n).collect();
-                filters.push(mix(&all, "aout"));
-            }
+        if let Some((args, graph)) = build_audio(&job.project, job.t0, job.t1, 1) {
+            cmd.args(&args);
             have_audio = true;
             if ext == "wav" {
-                cmd.args(["-filter_complex", &filters.join(";"), "-map", "[aout]", "-c:a", "pcm_s16le"]);
+                cmd.args(["-filter_complex", &graph, "-map", "[aout]", "-c:a", "pcm_s16le"]);
             } else if FORMATS[job.fmt].3 {
                 let ac = if ext == "webm" { "libopus" } else if ext == "mov" { "pcm_s16le" } else { "aac" };
-                cmd.args(["-filter_complex", &filters.join(";"), "-map", "0:v", "-map", "[aout]", "-c:a", ac]);
+                cmd.args(["-filter_complex", &graph, "-map", "0:v", "-map", "[aout]", "-c:a", ac]);
                 if ac == "aac" {
                     cmd.args(["-b:a", "192k"]);
                 }

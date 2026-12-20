@@ -11,6 +11,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.15"
 ab_glyph = "0.2"
+rodio = { version = "0.20", default-features = false, features = ["wav"] }
 
 [profile.dev]
 opt-level = 1

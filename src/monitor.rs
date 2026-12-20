@@ -1,0 +1,152 @@
+use crate::app::App;
+use crate::ui_kit::*;
+use eframe::egui::{self, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
+
+impl App {
+    pub fn monitor_ui(&mut self, ui: &mut egui::Ui, tabs: bool) {
+        if tabs {
+            ui.horizontal(|ui| {
+                let src_name = self
+                    .sel_media
+                    .and_then(|id| self.project.media(id))
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| "(none)".into());
+                for (is_src, label) in [(true, format!("Source: {src_name}")), (false, format!("Program: {}", self.project.name))] {
+                    let sel = self.source_tab == is_src;
+                    let r = ui.add(egui::Button::new(egui::RichText::new(label).color(if sel { Color32::WHITE } else { TEXT_DIM })).frame(false));
+                    if sel {
+                        ui.painter().line_segment([r.rect.left_bottom(), r.rect.right_bottom()], Stroke::new(2.0, ACCENT));
+                    }
+                    if r.clicked() {
+                        self.source_tab = is_src;
+                    }
+                }
+            });
+        }
+        let ctrl_h = 78.0;
+        let avail = ui.available_size();
+        let (area, _) = ui.allocate_exact_size(vec2(avail.x, (avail.y - ctrl_h).max(60.0)), Sense::hover());
+        ui.painter().rect_filled(area, 0.0, Color32::from_rgb(18, 18, 18));
+        let view = fit_rect(area.shrink(8.0));
+        if self.source_tab {
+            self.draw_source(ui, view);
+        } else {
+            self.draw_program(ui, view);
+        }
+        self.transport_bar(ui);
+    }
+
+    fn draw_program(&mut self, ui: &mut egui::Ui, view: Rect) {
+        if let Some(t) = &self.tex {
+            ui.painter().image(t.id(), view, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        }
+    }
+
+    fn draw_source(&mut self, ui: &mut egui::Ui, view: Rect) {
+        ui.painter().rect_filled(view, 0.0, Color32::BLACK);
+        match self.sel_media.and_then(|id| self.thumbs.get(&id)) {
+            Some(t) => {
+                ui.painter().image(t.id(), view, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            None => {
+                ui.painter().text(view.center(), Align2::CENTER_CENTER, "Select an item in the Project panel", FontId::proportional(14.0), TEXT_DIM);
+            }
+        }
+        if let Some(m) = self.sel_media.and_then(|id| self.project.media(id)) {
+            ui.painter().text(
+                view.left_bottom() + vec2(8.0, -8.0),
+                Align2::LEFT_BOTTOM,
+                format!("{}  {}x{}  {}", m.name, m.width, m.height, timecode(m.duration, self.project.fps)),
+                FontId::monospace(12.0),
+                Color32::from_white_alpha(200),
+            );
+        }
+    }
+
+    pub fn transport_bar(&mut self, ui: &mut egui::Ui) {
+        let end = self.seq_end().max(1.0);
+        // scrub bar
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::click_and_drag());
+        let line = Rect::from_min_max(egui::pos2(r.left() + 6.0, r.center().y - 1.0), egui::pos2(r.right() - 6.0, r.center().y + 1.0));
+        ui.painter().rect_filled(line, 1.0, Color32::from_rgb(70, 70, 70));
+        if let (Some(a), Some(b)) = (self.project.in_pt, self.project.out_pt) {
+            let x = |t: f64| line.left() + (t / end).clamp(0.0, 1.0) as f32 * line.width();
+            ui.painter().rect_filled(Rect::from_x_y_ranges(x(a)..=x(b.max(a)), line.y_range()), 0.0, ACCENT.gamma_multiply(0.7));
+        }
+        if resp.is_pointer_button_down_on() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                self.playing = false;
+                self.seek((((p.x - line.left()) / line.width()).clamp(0.0, 1.0) as f64) * end);
+            }
+        }
+        let hx = line.left() + (self.playhead / end).clamp(0.0, 1.0) as f32 * line.width();
+        ui.painter().circle_filled(egui::pos2(hx, r.center().y), 5.0, ACCENT);
+
+        // timecode row
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(timecode(self.playhead, self.project.fps)).color(ACCENT).monospace().size(18.0));
+            egui::ComboBox::from_id_salt("preview_res")
+                .selected_text(match self.preview_div {
+                    1 => "Full",
+                    2 => "1/2",
+                    _ => "1/4",
+                })
+                .width(60.0)
+                .show_ui(ui, |ui| {
+                    for (d, l) in [(1, "Full"), (2, "1/2"), (4, "1/4")] {
+                        ui.selectable_value(&mut self.preview_div, d, l);
+                    }
+                });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(timecode(self.seq_end(), self.project.fps)).monospace().size(18.0).color(TEXT));
+            });
+        });
+        // buttons row
+        ui.horizontal(|ui| {
+            let w = 28.0 * 9.0 + 6.0 * 8.0;
+            ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+            if icon_button(ui, Icon::Marker, false, 28.0, "Add marker (M)").clicked() {
+                self.project.markers.push(self.playhead);
+            }
+            if icon_button(ui, Icon::MarkIn, self.project.in_pt.is_some(), 28.0, "Mark in (I)").clicked() {
+                self.project.in_pt = Some(self.playhead);
+            }
+            if icon_button(ui, Icon::MarkOut, self.project.out_pt.is_some(), 28.0, "Mark out (O)").clicked() {
+                self.project.out_pt = Some(self.playhead);
+            }
+            if icon_button(ui, Icon::ToStart, false, 28.0, "Go to start (Home)").clicked() {
+                self.seek(0.0);
+            }
+            if icon_button(ui, Icon::StepBack, false, 28.0, "Step back (Left)").clicked() {
+                self.playing = false;
+                self.seek(self.playhead - self.frame_dur());
+            }
+            let icon = if self.playing { Icon::Pause } else { Icon::Play };
+            if icon_button(ui, icon, self.playing, 28.0, "Play / Pause (Space)").clicked() {
+                self.toggle_play();
+            }
+            if icon_button(ui, Icon::StepFwd, false, 28.0, "Step forward (Right)").clicked() {
+                self.playing = false;
+                self.seek(self.playhead + self.frame_dur());
+            }
+            if icon_button(ui, Icon::ToEnd, false, 28.0, "Go to end (End)").clicked() {
+                self.seek(self.seq_end());
+            }
+            if icon_button(ui, Icon::Plus, false, 28.0, "Clear in/out").clicked() {
+                self.project.in_pt = None;
+                self.project.out_pt = None;
+            }
+        });
+    }
+}
+
+pub fn fit_rect(area: Rect) -> Rect {
+    let aspect = 16.0 / 9.0;
+    let (mut w, mut h) = (area.width(), area.height());
+    if w / h > aspect {
+        w = h * aspect;
+    } else {
+        h = w / aspect;
+    }
+    Rect::from_center_size(area.center(), vec2(w, h))
+}

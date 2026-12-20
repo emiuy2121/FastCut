@@ -61,16 +61,58 @@ pub enum Blend {
     Add,
     Multiply,
     Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    Difference,
+    SoftLight,
+    HardLight,
+    ColorDodge,
+    ColorBurn,
+    Subtract,
+    Exclusion,
 }
 
 impl Blend {
-    pub const ALL: [Blend; 4] = [Blend::Normal, Blend::Add, Blend::Multiply, Blend::Screen];
+    pub const ALL: [Blend; 14] = [
+        Blend::Normal, Blend::Add, Blend::Multiply, Blend::Screen, Blend::Overlay, Blend::Darken, Blend::Lighten,
+        Blend::Difference, Blend::SoftLight, Blend::HardLight, Blend::ColorDodge, Blend::ColorBurn, Blend::Subtract, Blend::Exclusion,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Blend::Normal => "Normal",
             Blend::Add => "Add",
             Blend::Multiply => "Multiply",
             Blend::Screen => "Screen",
+            Blend::Overlay => "Overlay",
+            Blend::Darken => "Darken",
+            Blend::Lighten => "Lighten",
+            Blend::Difference => "Difference",
+            Blend::SoftLight => "Soft Light",
+            Blend::HardLight => "Hard Light",
+            Blend::ColorDodge => "Color Dodge",
+            Blend::ColorBurn => "Color Burn",
+            Blend::Subtract => "Subtract",
+            Blend::Exclusion => "Exclusion",
+        }
+    }
+    /// Blend backdrop `d` and source `s` (both 0..1).
+    pub fn mix(self, d: f32, s: f32) -> f32 {
+        match self {
+            Blend::Normal => s,
+            Blend::Add => (d + s).min(1.0),
+            Blend::Multiply => d * s,
+            Blend::Screen => 1.0 - (1.0 - d) * (1.0 - s),
+            Blend::Overlay => if d < 0.5 { 2.0 * d * s } else { 1.0 - 2.0 * (1.0 - d) * (1.0 - s) },
+            Blend::Darken => d.min(s),
+            Blend::Lighten => d.max(s),
+            Blend::Difference => (d - s).abs(),
+            Blend::SoftLight => (1.0 - 2.0 * s) * d * d + 2.0 * s * d,
+            Blend::HardLight => if s < 0.5 { 2.0 * d * s } else { 1.0 - 2.0 * (1.0 - d) * (1.0 - s) },
+            Blend::ColorDodge => if s >= 1.0 { 1.0 } else { (d / (1.0 - s)).min(1.0) },
+            Blend::ColorBurn => if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - d) / s).min(1.0) },
+            Blend::Subtract => (d - s).max(0.0),
+            Blend::Exclusion => d + s - 2.0 * d * s,
         }
     }
 }
@@ -172,8 +214,167 @@ pub enum ClipKind {
     Graphics(Comp),
 }
 
+/// Per-clip effects (applied in order after grading).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Fx {
+    Blur(f32),
+    Sharpen(f32),
+    Vignette(f32),
+    Invert,
+    Mono,
+    Sepia(f32),
+    Pixelate(f32),
+    MirrorH,
+    FlipV,
+    Posterize(f32),
+    Noise(f32),
+    Glow(f32),
+    EdgeDetect,
+    ChromaKey { color: [u8; 3], tol: f32 },
+    LumaKey { thresh: f32 },
+    Crop(f32),
+    Wave(f32),
+    RgbSplit(f32),
+}
+
+impl Fx {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Fx::Blur(_) => "Gaussian Blur",
+            Fx::Sharpen(_) => "Sharpen",
+            Fx::Vignette(_) => "Vignette",
+            Fx::Invert => "Invert",
+            Fx::Mono => "Black & White",
+            Fx::Sepia(_) => "Tint (Sepia)",
+            Fx::Pixelate(_) => "Mosaic",
+            Fx::MirrorH => "Mirror",
+            Fx::FlipV => "Vertical Flip",
+            Fx::Posterize(_) => "Posterize",
+            Fx::Noise(_) => "Noise",
+            Fx::Glow(_) => "Glow",
+            Fx::EdgeDetect => "Find Edges",
+            Fx::ChromaKey { .. } => "Chroma Key (Ultra Key)",
+            Fx::LumaKey { .. } => "Luma Key",
+            Fx::Crop(_) => "Crop",
+            Fx::Wave(_) => "Wave Warp",
+            Fx::RgbSplit(_) => "RGB Split",
+        }
+    }
+    pub fn library() -> Vec<Fx> {
+        vec![
+            Fx::Blur(8.0),
+            Fx::Sharpen(1.0),
+            Fx::Vignette(0.5),
+            Fx::Invert,
+            Fx::Mono,
+            Fx::Sepia(0.8),
+            Fx::Pixelate(16.0),
+            Fx::MirrorH,
+            Fx::FlipV,
+            Fx::Posterize(4.0),
+            Fx::Noise(0.2),
+            Fx::Glow(0.6),
+            Fx::EdgeDetect,
+            Fx::ChromaKey { color: [0, 255, 0], tol: 0.35 },
+            Fx::LumaKey { thresh: 0.2 },
+            Fx::Crop(0.1),
+            Fx::Wave(10.0),
+            Fx::RgbSplit(6.0),
+        ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Trans {
+    Dissolve,
+    DipBlack,
+    DipWhite,
+    PushLeft,
+    SlideLeft,
+    WipeLeft,
+    WipeDown,
+    Iris,
+    BarnDoors,
+    ZoomIn,
+}
+
+impl Trans {
+    pub const ALL: [Trans; 10] = [
+        Trans::Dissolve,
+        Trans::DipBlack,
+        Trans::DipWhite,
+        Trans::PushLeft,
+        Trans::SlideLeft,
+        Trans::WipeLeft,
+        Trans::WipeDown,
+        Trans::Iris,
+        Trans::BarnDoors,
+        Trans::ZoomIn,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Trans::Dissolve => "Cross Dissolve",
+            Trans::DipBlack => "Dip to Black",
+            Trans::DipWhite => "Dip to White",
+            Trans::PushLeft => "Push",
+            Trans::SlideLeft => "Slide",
+            Trans::WipeLeft => "Wipe",
+            Trans::WipeDown => "Wipe Down",
+            Trans::Iris => "Iris Round",
+            Trans::BarnDoors => "Barn Doors",
+            Trans::ZoomIn => "Cross Zoom",
+        }
+    }
+}
+
+/// Audio-side processing, applied at playback (gain/pan/fades) and export (full chain).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct AudioFx {
+    pub pan: f32,
+    pub fade_in: f32,
+    pub fade_out: f32,
+    pub highpass: f32, // Hz, 0 = off
+    pub lowpass: f32,  // Hz, 0 = off
+    pub bass: f32,     // dB
+    pub treble: f32,   // dB
+    pub compress: bool,
+    pub limiter: bool,
+    pub denoise: bool,
+    pub reverb: f32,
+    pub echo: f32,
+    pub pitch: f32, // semitones
+    pub loudnorm: bool,
+    pub duck: bool,
+}
+
+impl Default for AudioFx {
+    fn default() -> Self {
+        Self { pan: 0.0, fade_in: 0.0, fade_out: 0.0, highpass: 0.0, lowpass: 0.0, bass: 0.0, treble: 0.0, compress: false, limiter: false, denoise: false, reverb: 0.0, echo: 0.0, pitch: 0.0, loudnorm: false, duck: false }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ClipX {
+    pub speed: f64,
+    pub blend: Blend,
+    pub fx: Vec<Fx>,
+    pub trans_in: Option<(Trans, f64)>,
+    pub trans_out: Option<(Trans, f64)>,
+    pub label: u8,
+    pub reverse: bool,
+    pub audio: AudioFx,
+}
+
+impl Default for ClipX {
+    fn default() -> Self {
+        Self { speed: 1.0, blend: Blend::Normal, fx: vec![], trans_in: None, trans_out: None, label: 0, reverse: false, audio: AudioFx::default() }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Clip {
+    #[serde(default)]
+    pub x: ClipX,
     pub id: Id,
     /// Clips with the same non-zero group move/split/delete together (linked A/V).
     pub group: Id,
@@ -267,6 +468,7 @@ impl Project {
             opacity: 1.0,
             volume: 1.0,
             grade: Grade::default(),
+            x: ClipX::default(),
         });
         p
     }
@@ -310,6 +512,7 @@ impl Project {
             opacity: 1.0,
             volume: 1.0,
             grade: Grade::default(),
+            x: ClipX::default(),
         }
     }
 
@@ -431,6 +634,7 @@ impl Project {
             opacity: 1.0,
             volume: 1.0,
             grade: Grade::default(),
+            x: ClipX::default(),
         });
         self.tracks[ti].clips.sort_by(|x, y| x.start.total_cmp(&y.start));
         Some(id)

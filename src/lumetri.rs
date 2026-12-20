@@ -4,6 +4,15 @@ use crate::model::*;
 use crate::ui_kit::*;
 use eframe::egui::{self, pos2, vec2, Color32, Mesh, Rect, Sense, Shape, Stroke};
 
+const LABEL_COLORS: [Color32; 6] = [
+    Color32::from_rgb(90, 90, 90),
+    Color32::from_rgb(200, 70, 70),
+    Color32::from_rgb(220, 150, 50),
+    Color32::from_rgb(90, 180, 90),
+    Color32::from_rgb(70, 140, 220),
+    Color32::from_rgb(170, 90, 200),
+];
+
 impl App {
     pub fn right_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -47,8 +56,104 @@ impl App {
         if slider_row(ui, "Opacity %", &mut o, 0.0..=100.0, 100.0) {
             c.opacity = o / 100.0;
         }
-        section_header(ui, "Audio");
+        section_header(ui, "Speed / Time Remapping");
+        let mut sp = (c.x.speed * 100.0) as f32;
+        if slider_row(ui, "Speed %", &mut sp, 5.0..=1000.0, 100.0) {
+            let span = c.duration * c.x.speed;
+            c.x.speed = (sp / 100.0) as f64;
+            c.duration = (span / c.x.speed).max(MIN_CLIP);
+        }
+        ui.checkbox(&mut c.x.reverse, "Reverse");
+        ui.horizontal(|ui| {
+            ui.label("Blend");
+            egui::ComboBox::from_id_salt("clipblend").selected_text(c.x.blend.label()).show_ui(ui, |ui| {
+                for b in Blend::ALL {
+                    ui.selectable_value(&mut c.x.blend, b, b.label());
+                }
+            });
+            ui.label("Label");
+            for (i, col) in LABEL_COLORS.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::click());
+                ui.painter().rect_filled(r, 2.0, *col);
+                if c.x.label as usize == i {
+                    ui.painter().rect_stroke(r, 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
+                }
+                if resp.clicked() {
+                    c.x.label = i as u8;
+                }
+            }
+        });
+        section_header(ui, "Transitions");
+        for (label, slot) in [("In", 0), ("Out", 1)] {
+            let cur = if slot == 0 { &mut c.x.trans_in } else { &mut c.x.trans_out };
+            ui.horizontal(|ui| {
+                ui.label(label);
+                let name = cur.map(|t| t.0.label()).unwrap_or("None");
+                egui::ComboBox::from_id_salt(("trans", slot)).selected_text(name).show_ui(ui, |ui| {
+                    if ui.selectable_label(cur.is_none(), "None").clicked() {
+                        *cur = None;
+                    }
+                    for t in Trans::ALL {
+                        if ui.selectable_label(false, t.label()).clicked() {
+                            *cur = Some((t, cur.map(|c| c.1).unwrap_or(0.5)));
+                        }
+                    }
+                });
+                if let Some((_, d)) = cur {
+                    ui.add(egui::DragValue::new(d).speed(0.05).range(0.1..=5.0).suffix(" s"));
+                }
+            });
+        }
+        section_header(ui, "Video Effects");
+        let mut remove = None;
+        for (i, e) in c.x.fx.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(e.label()).color(TEXT));
+                match e {
+                    Fx::Blur(v) | Fx::Sharpen(v) | Fx::Vignette(v) | Fx::Sepia(v) | Fx::Pixelate(v) | Fx::Posterize(v) | Fx::Noise(v) | Fx::Glow(v) | Fx::Crop(v) | Fx::Wave(v) | Fx::RgbSplit(v) | Fx::LumaKey { thresh: v } => {
+                        ui.add(egui::DragValue::new(v).speed(0.05));
+                    }
+                    Fx::ChromaKey { color, tol } => {
+                        ui.color_edit_button_srgb(color);
+                        ui.add(egui::DragValue::new(tol).speed(0.01).range(0.0..=1.0));
+                    }
+                    _ => {}
+                }
+                if ui.small_button("x").clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = remove {
+            c.x.fx.remove(i);
+        }
+        egui::ComboBox::from_id_salt("addfx").selected_text("+ Add effect").show_ui(ui, |ui| {
+            for f in Fx::library() {
+                if ui.selectable_label(false, f.label()).clicked() {
+                    c.x.fx.push(f);
+                }
+            }
+        });
+        section_header(ui, "Audio (Essential Sound)");
         slider_row(ui, "Volume", &mut c.volume, 0.0..=2.0, 1.0);
+        let a = &mut c.x.audio;
+        slider_row(ui, "Pan", &mut a.pan, -1.0..=1.0, 0.0);
+        slider_row(ui, "Fade in (s)", &mut a.fade_in, 0.0..=5.0, 0.0);
+        slider_row(ui, "Fade out (s)", &mut a.fade_out, 0.0..=5.0, 0.0);
+        slider_row(ui, "Rumble cut (Hz)", &mut a.highpass, 0.0..=400.0, 0.0);
+        slider_row(ui, "Hiss cut (Hz)", &mut a.lowpass, 0.0..=20000.0, 0.0);
+        slider_row(ui, "Bass dB", &mut a.bass, -12.0..=12.0, 0.0);
+        slider_row(ui, "Treble dB", &mut a.treble, -12.0..=12.0, 0.0);
+        slider_row(ui, "Reverb", &mut a.reverb, 0.0..=1.0, 0.0);
+        slider_row(ui, "Echo", &mut a.echo, 0.0..=1.0, 0.0);
+        slider_row(ui, "Pitch (semitones)", &mut a.pitch, -12.0..=12.0, 0.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut a.denoise, "Reduce noise");
+            ui.checkbox(&mut a.compress, "Compressor");
+            ui.checkbox(&mut a.limiter, "Limiter");
+            ui.checkbox(&mut a.loudnorm, "Loudness match (-16 LUFS)");
+            ui.checkbox(&mut a.duck, "Duck under dialogue");
+        });
     }
 
     fn lumetri_tab(&mut self, ui: &mut egui::Ui) {

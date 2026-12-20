@@ -9,6 +9,15 @@ pub enum DragMode {
     TrimL,
     TrimR,
     Scrub,
+    RippleL,
+    RippleR,
+    RollL,
+    RollR,
+    Slip,
+    Slide,
+    RateL,
+    RateR,
+    Pan,
 }
 
 #[derive(Clone)]
@@ -67,7 +76,7 @@ impl App {
         let content = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H), pos2(rect.right() - METER_W, rect.bottom()));
         let ruler = Rect::from_min_max(pos2(content.left(), rect.top()), pos2(content.right(), rect.top() + RULER_H));
         let n = self.project.tracks.len();
-        let th = ((content.height() - 4.0) / n as f32).clamp(24.0, 58.0);
+        let th = match self.track_h { 0 => 24.0, 2 => 78.0, _ => ((content.height() - 4.0) / n as f32).clamp(24.0, 58.0) };
         let order: Vec<usize> = (0..n)
             .rev()
             .filter(|&i| self.project.tracks[i].kind == TrackKind::Video)
@@ -113,11 +122,10 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(timecode(self.playhead, self.project.fps)).color(ACCENT).monospace().size(20.0));
             ui.add_space(12.0);
-            if icon_button(ui, Icon::Select, self.tool == Tool::Select, 26.0, "Selection tool (V)").clicked() {
-                self.tool = Tool::Select;
-            }
-            if icon_button(ui, Icon::Razor, self.tool == Tool::Razor, 26.0, "Razor tool (C) – click a clip to cut").clicked() {
-                self.tool = Tool::Razor;
+            for (tool, label, tip) in Tool::PALETTE {
+                if ui.selectable_label(self.tool == tool, label).on_hover_text(tip).clicked() {
+                    self.tool = tool;
+                }
             }
             if icon_button(ui, Icon::Magnet, self.snap, 26.0, "Snapping").clicked() {
                 self.snap = !self.snap;
@@ -128,6 +136,14 @@ impl App {
             if ui.button("Split").on_hover_text("Add edit at playhead (Ctrl+K)").clicked() {
                 self.split_at_playhead();
             }
+            if ui.button("Ripple Del").on_hover_text("Ripple delete (Shift+Del)").clicked() {
+                self.delete_selected(true);
+            }
+            egui::ComboBox::from_id_salt("trkh").selected_text(format!("Height: {}", ["S", "M", "L"][self.track_h as usize])).show_ui(ui, |ui| {
+                for (i, n) in ["Small", "Medium", "Large"].iter().enumerate() {
+                    ui.selectable_value(&mut self.track_h, i as u8, *n);
+                }
+            });
             if ui.button("Delete").on_hover_text("Delete (Del) – Shift+Del ripples").clicked() {
                 self.delete_selected(false);
             }
@@ -199,7 +215,8 @@ impl App {
         let pos = resp.interact_pointer_pos();
         if resp.drag_started() {
             if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
-                self.tl_begin_drag(o, geo);
+                let (sh, al) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+                self.tl_begin_drag(o, geo, sh, al);
             }
         }
         if resp.dragged() {
@@ -216,9 +233,13 @@ impl App {
                     self.playing = false;
                     self.seek(geo.t_of(p.x).max(0.0));
                 } else if let Some((ti, id, _)) = self.hit_clip(geo, p) {
+                    let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
                     if self.tool == Tool::Razor && !self.project.tracks[ti].locked {
                         let t = self.snap_time(geo.t_of(p.x), &[], geo.pps);
-                        self.project.split(id, t);
+                        self.razor_at(id, t, shift);
+                    } else if self.tool == Tool::Zoom {
+                        let f = if alt { 0.6 } else { 1.6 };
+                        self.pps = (self.pps * f).clamp(6.0, 800.0);
                     } else {
                         self.sel_clip = Some(id);
                         self.sel_layer = None;
@@ -269,12 +290,16 @@ impl App {
         });
     }
 
-    fn tl_begin_drag(&mut self, o: Pos2, geo: &Geo) {
+    fn tl_begin_drag(&mut self, o: Pos2, geo: &Geo, ui_shift: bool, alt_dup: bool) {
         if geo.ruler.contains(o) {
             self.tl_drag = Some(Drag { mode: DragMode::Scrub, primary: 0, ids: vec![], orig: vec![], grab_dt: 0.0 });
             return;
         }
-        if self.tool == Tool::Razor {
+        if self.tool == Tool::Hand {
+            self.tl_drag = Some(Drag { mode: DragMode::Pan, primary: 0, ids: vec![], orig: vec![], grab_dt: geo.t_of(o.x) });
+            return;
+        }
+        if matches!(self.tool, Tool::Razor | Tool::Zoom | Tool::Type | Tool::Pen | Tool::Rect | Tool::Ellipse) {
             return;
         }
         let Some((ti, id, mode)) = self.hit_clip(geo, o) else { return };
@@ -283,7 +308,44 @@ impl App {
         }
         self.sel_clip = Some(id);
         self.sel_layer = None;
-        let ids = if mode == DragMode::Move { self.project.group_ids(id) } else { vec![id] };
+        let edge = mode != DragMode::Move;
+        let left = mode == DragMode::TrimL;
+        let mode = match (self.tool, edge) {
+            (Tool::Ripple, true) => if left { DragMode::RippleL } else { DragMode::RippleR },
+            (Tool::Rolling, true) => if left { DragMode::RollL } else { DragMode::RollR },
+            (Tool::RateStretch, true) => if left { DragMode::RateL } else { DragMode::RateR },
+            (Tool::Slip, false) => DragMode::Slip,
+            (Tool::Slide, false) => DragMode::Slide,
+            (_, e) => if e { mode } else { DragMode::Move },
+        };
+        let special = matches!(mode, DragMode::RippleL | DragMode::RippleR | DragMode::RollL | DragMode::RollR | DragMode::Slip | DragMode::Slide | DragMode::RateL | DragMode::RateR);
+        let mut ids = if mode == DragMode::Move { self.project.group_ids(id) } else { vec![id] };
+        if mode == DragMode::Move && matches!(self.tool, Tool::TrackFwd | Tool::TrackBwd) {
+            let shift = ui_shift;
+            ids = self.track_select(ti, geo.t_of(o.x), self.tool == Tool::TrackFwd, shift);
+        }
+        if special {
+            self.tl_drag = Some(Drag { mode, primary: id, ids, orig: vec![], grab_dt: self.snap_time(geo.t_of(o.x), &[id], geo.pps) });
+            return;
+        }
+        if mode == DragMode::Move && alt_dup {
+            let mut map = Vec::new();
+            for gid in ids.clone() {
+                if let Some((t2, c2)) = self.project.find_clip(gid) {
+                    let mut n = self.project.tracks[t2].clips[c2].clone();
+                    n.id = self.project.new_id();
+                    map.push((gid, n.id, t2, n));
+                }
+            }
+            let g = self.project.new_id();
+            ids = map.iter().map(|m| m.1).collect();
+            for (_, _, t2, mut n) in map.clone() {
+                if n.group != 0 { n.group = g; }
+                self.project.tracks[t2].clips.push(n);
+            }
+            if let Some(m) = map.iter().find(|m| m.0 == id) { self.sel_clip = Some(m.1); }
+        }
+        let id = if mode == DragMode::Move && alt_dup { self.sel_clip.unwrap_or(id) } else { id };
         let orig = ids
             .iter()
             .filter_map(|i| {
@@ -300,6 +362,8 @@ impl App {
         let Some(d) = self.tl_drag.clone() else { return };
         let pt = geo.t_of(p.x);
         match d.mode {
+            DragMode::RippleL | DragMode::RippleR | DragMode::RollL | DragMode::RollR | DragMode::Slip | DragMode::Slide | DragMode::RateL | DragMode::RateR => self.special_drag(&d, pt, geo.pps),
+            DragMode::Pan => self.scroll = (self.scroll + d.grab_dt - pt).max(0.0),
             DragMode::Scrub => {
                 self.playing = false;
                 self.seek(self.snap_time(pt.max(0.0), &[], geo.pps));

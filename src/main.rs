@@ -3,7 +3,9 @@
 
 mod anim;
 mod app;
+mod edit_ops;
 mod export;
+mod fx;
 mod grading;
 mod graphics;
 mod lumetri;

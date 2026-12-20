@@ -23,6 +23,7 @@ pub struct Renderer {
     pub h: usize,
     pub buf: Vec<u8>,
     scratch: Vec<u8>,
+    tmp: Vec<u8>,
     lut: Lut,
     font: Option<FontArc>,
     text_cache: HashMap<Id, (TextKey, Sprite)>,
@@ -35,6 +36,7 @@ impl Renderer {
             h: 0,
             buf: Vec::new(),
             scratch: Vec::new(),
+            tmp: Vec::new(),
             lut: Lut::default(),
             font: font_bytes.and_then(|b| FontArc::try_from_vec(b).ok()),
             text_cache: HashMap::new(),
@@ -75,36 +77,108 @@ impl Renderer {
     }
 
     fn draw_media(&mut self, item: &MediaItem, clip: &Clip, t: f64, prov: &mut dyn FrameProvider) {
-        let src_t = clip.src_in + (t - clip.start);
+        let rel = t - clip.start;
+        let rel = if clip.x.reverse { (clip.duration - rel - 1e-3).max(0.0) } else { rel };
+        let src_t = clip.src_in + rel * clip.x.speed;
         let Some(frame) = prov.frame(item, src_t, self.w, self.h) else { return };
         let (fw, fh) = (frame.w.min(self.w), frame.h.min(self.h));
         let ox = (self.w - fw) / 2;
         let oy = (self.h - fh) / 2;
         let graded = !clip.grade.is_identity();
-        let src: &[u8] = if graded {
+        let needs_copy = graded || !clip.x.fx.is_empty();
+        if needs_copy {
             self.scratch.clear();
             self.scratch.extend_from_slice(&frame.rgba[..frame.w * frame.h * 4]);
-            clip.grade.build_lut(&mut self.lut);
-            self.lut.apply(&mut self.scratch);
-            &self.scratch
-        } else {
-            &frame.rgba
-        };
-        let op = (clip.opacity.clamp(0.0, 1.0) * 256.0) as u32;
+            if graded {
+                clip.grade.build_lut(&mut self.lut);
+                self.lut.apply(&mut self.scratch);
+            }
+            for e in &clip.x.fx {
+                crate::fx::apply(e, &mut self.scratch, &mut self.tmp, frame.w, frame.h);
+            }
+        }
+        let src: &[u8] = if needs_copy { &self.scratch } else { &frame.rgba };
+        let mut op = clip.opacity.clamp(0.0, 1.0);
+        let trans = self.active_transition(clip, t);
+        let (mut tk, mut tp, mut dip) = (None, 1.0f32, None);
+        if let Some((k, p)) = trans {
+            tk = Some(k);
+            tp = p;
+            match k {
+                Trans::DipBlack => dip = Some(0.0f32),
+                Trans::DipWhite => dip = Some(255.0),
+                _ => {}
+            }
+        }
+        if let Some(k) = tk {
+            if matches!(k, Trans::Dissolve | Trans::ZoomIn) {
+                op *= tp;
+            }
+        }
+        let blend = clip.x.blend;
+        let has_key = clip.x.fx.iter().any(|e| matches!(e, Fx::ChromaKey { .. } | Fx::LumaKey { .. } | Fx::Crop(_)));
+        let simple = blend == Blend::Normal && tk.is_none_or(|k| matches!(k, Trans::Dissolve | Trans::ZoomIn)) && !has_key;
+        let opq = (op * 256.0) as u32;
+        let w = self.w;
         for y in 0..fh {
             let s = &src[y * frame.w * 4..y * frame.w * 4 + fw * 4];
-            let d0 = ((oy + y) * self.w + ox) * 4;
+            let d0 = ((oy + y) * w + ox) * 4;
             let d = &mut self.buf[d0..d0 + fw * 4];
-            if op >= 256 {
-                d.copy_from_slice(s);
-            } else {
-                for (dp, sp) in d.chunks_exact_mut(4).zip(s.chunks_exact(4)) {
-                    for c in 0..3 {
-                        dp[c] = ((dp[c] as u32 * (256 - op) + sp[c] as u32 * op) >> 8) as u8;
+            if simple {
+                if opq >= 256 {
+                    d.copy_from_slice(s);
+                } else {
+                    for (dp, sp) in d.chunks_exact_mut(4).zip(s.chunks_exact(4)) {
+                        for c in 0..3 {
+                            dp[c] = ((dp[c] as u32 * (256 - opq) + sp[c] as u32 * opq) >> 8) as u8;
+                        }
                     }
+                }
+                continue;
+            }
+            let off = tk.map(|k| crate::fx::offset(k, tp, fw)).unwrap_or(0);
+            for x in 0..fw {
+                let sx = x as isize - off;
+                if sx < 0 || sx >= fw as isize {
+                    continue;
+                }
+                let sp = &s[sx as usize * 4..sx as usize * 4 + 4];
+                let mut a = op * sp[3] as f32 / 255.0;
+                if let Some(k) = tk {
+                    a *= crate::fx::coverage(k, tp, x, y, fw, fh);
+                }
+                if a <= 0.0 {
+                    continue;
+                }
+                let dp = &mut d[x * 4..x * 4 + 4];
+                for c in 0..3 {
+                    let mut sv = sp[c] as f32;
+                    if let Some(dc) = dip {
+                        sv = dc + (sv - dc) * tp;
+                    }
+                    let dv = dp[c] as f32;
+                    let m = if blend == Blend::Normal { sv } else { blend.mix(dv / 255.0, sv / 255.0) * 255.0 };
+                    dp[c] = (dv + (m - dv) * a) as u8;
                 }
             }
         }
+    }
+
+    /// Returns (transition, progress 0..1) if `t` falls inside a clip's in/out transition.
+    fn active_transition(&self, clip: &Clip, t: f64) -> Option<(Trans, f32)> {
+        if let Some((k, d)) = clip.x.trans_in {
+            let r = t - clip.start;
+            if d > 0.0 && r < d {
+                return Some((k, (r / d) as f32));
+            }
+        }
+        if let Some((k, d)) = clip.x.trans_out {
+            let r = clip.end() - t;
+            if d > 0.0 && r < d {
+                return Some((k, (r / d) as f32));
+            }
+        }
+        None
     }
 
     fn sprite_for(&mut self, layer: &Layer, rs: f32) -> Option<&Sprite> {
@@ -189,12 +263,8 @@ impl Renderer {
                     for c in 0..3 {
                         let dv = d[c] as f32;
                         let sv = color[c] as f32;
-                        let v = match layer.blend {
-                            Blend::Normal => dv + (sv - dv) * a,
-                            Blend::Add => dv + sv * a,
-                            Blend::Multiply => dv * (1.0 + (sv / 255.0 - 1.0) * a),
-                            Blend::Screen => dv + (255.0 - dv) * (sv / 255.0) * a,
-                        };
+                        let m = layer.blend.mix(dv / 255.0, sv / 255.0) * 255.0;
+                        let v = dv + (m - dv) * a;
                         d[c] = v.clamp(0.0, 255.0) as u8;
                     }
                 }

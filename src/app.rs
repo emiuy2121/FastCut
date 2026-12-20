@@ -29,7 +29,40 @@ pub enum RightTab {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Select,
+    TrackFwd,
+    TrackBwd,
+    Ripple,
+    Rolling,
+    RateStretch,
     Razor,
+    Slip,
+    Slide,
+    Pen,
+    Rect,
+    Ellipse,
+    Hand,
+    Zoom,
+    Type,
+}
+
+impl Tool {
+    pub const PALETTE: [(Tool, &'static str, &'static str); 15] = [
+        (Tool::Select, "V", "Selection (V)"),
+        (Tool::TrackFwd, "A>", "Track Select Forward (A) - Shift selects all tracks"),
+        (Tool::TrackBwd, "<A", "Track Select Backward (Shift+A)"),
+        (Tool::Ripple, "B", "Ripple Edit (B) - drag a clip edge, later clips follow"),
+        (Tool::Rolling, "N", "Rolling Edit (N) - move the cut between two clips"),
+        (Tool::RateStretch, "R", "Rate Stretch (R) - drag an edge to change clip speed"),
+        (Tool::Razor, "C", "Razor (C) - click to cut, Shift cuts all tracks"),
+        (Tool::Slip, "Y", "Slip (Y) - change source in/out inside the clip"),
+        (Tool::Slide, "U", "Slide (U) - move clip, neighbours adjust"),
+        (Tool::Pen, "P", "Pen (P) - draws in the Graphics workspace"),
+        (Tool::Rect, "[]", "Rectangle - adds a rectangle graphic at the playhead"),
+        (Tool::Ellipse, "()", "Ellipse - adds an ellipse graphic at the playhead"),
+        (Tool::Hand, "H", "Hand (H) - drag to scroll the timeline"),
+        (Tool::Zoom, "Z", "Zoom (Z) - click zoom in, Alt+click zoom out"),
+        (Tool::Type, "T", "Type (T) - adds a title at the playhead"),
+    ];
 }
 
 pub enum Msg {
@@ -84,6 +117,8 @@ pub struct App {
     pub meter: f32,
     pub ctx_clip: Option<Id>,
     pub gfx_drag: Option<(Id, usize, f32)>,
+    pub clipboard: Vec<crate::edit_ops::ClipEntry>,
+    pub track_h: u8,
 }
 
 impl App {
@@ -135,6 +170,8 @@ impl App {
             meter: 0.0,
             ctx_clip: None,
             gfx_drag: None,
+            clipboard: Vec::new(),
+            track_h: 1,
         }
     }
 
@@ -439,8 +476,58 @@ impl App {
         if k(cmd, Key::K) {
             self.split_at_playhead();
         }
+        if k(cmd | shift, Key::K) {
+            self.add_edit_all();
+        }
+        if !typing && k(cmd, Key::C) {
+            self.copy_selection(false);
+        }
+        if !typing && k(cmd, Key::X) {
+            self.copy_selection(true);
+        }
+        if k(cmd | shift, Key::V) {
+            self.paste_attributes();
+        }
+        if k(cmd | Modifiers::ALT, Key::V) {
+            self.paste_attributes();
+        }
+        if !typing && k(cmd, Key::V) {
+            self.paste(false);
+        }
+        if k(cmd | Modifiers::ALT, Key::Backspace) {
+            self.remove_attributes();
+        }
         if typing {
             return;
+        }
+        if k(shift, Key::V) {
+            self.paste(true);
+        }
+        if k(Modifiers::NONE, Key::Comma) {
+            self.insert_overwrite(true);
+        }
+        if k(Modifiers::NONE, Key::Period) {
+            self.insert_overwrite(false);
+        }
+        if k(Modifiers::NONE, Key::Semicolon) {
+            self.lift_extract(false);
+        }
+        if k(Modifiers::NONE, Key::Quote) {
+            self.lift_extract(true);
+        }
+        if k(Modifiers::NONE, Key::E) {
+            self.extend_edit();
+        }
+        if k(Modifiers::NONE, Key::S) {
+            self.snap = !self.snap;
+        }
+        for (key, tool) in [(Key::A, Tool::TrackFwd), (Key::B, Tool::Ripple), (Key::N, Tool::Rolling), (Key::R, Tool::RateStretch), (Key::Y, Tool::Slip), (Key::U, Tool::Slide), (Key::P, Tool::Pen), (Key::H, Tool::Hand), (Key::Z, Tool::Zoom), (Key::T, Tool::Type)] {
+            if k(Modifiers::NONE, key) {
+                self.set_tool(tool);
+            }
+        }
+        if k(shift, Key::A) {
+            self.tool = Tool::TrackBwd;
         }
         if k(Modifiers::NONE, Key::Space) {
             self.toggle_play();

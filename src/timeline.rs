@@ -119,11 +119,19 @@ impl App {
     }
 
     fn timeline_toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        egui::ScrollArea::horizontal().id_salt("timeline_toolbar_scroll").show(ui, |ui| ui.horizontal(|ui| {
             ui.label(egui::RichText::new(timecode(self.playhead, self.project.fps)).color(ACCENT).monospace().size(20.0));
             ui.add_space(12.0);
-            for (tool, label, tip) in Tool::PALETTE {
-                if ui.selectable_label(self.tool == tool, label).on_hover_text(tip).clicked() {
+            for (tool, _, tip) in Tool::PALETTE {
+                let icon = match tool {
+                    Tool::Select => Icon::Select, Tool::TrackFwd => Icon::TrackForward,
+                    Tool::TrackBwd => Icon::TrackBackward, Tool::Ripple => Icon::Ripple,
+                    Tool::Rolling => Icon::Rolling, Tool::RateStretch => Icon::Rate,
+                    Tool::Razor => Icon::Razor, Tool::Slip => Icon::Slip, Tool::Slide => Icon::Slide,
+                    Tool::Pen => Icon::Pen, Tool::Rect => Icon::Rectangle, Tool::Ellipse => Icon::Ellipse,
+                    Tool::Hand => Icon::Hand, Tool::Zoom => Icon::Zoom, Tool::Type => Icon::Type,
+                };
+                if icon_button(ui, icon, self.tool == tool, 26.0, tip).clicked() {
                     self.tool = tool;
                 }
             }
@@ -133,10 +141,10 @@ impl App {
             if icon_button(ui, Icon::Marker, false, 26.0, "Add marker (M)").clicked() {
                 self.project.markers.push(self.playhead);
             }
-            if ui.button("Split").on_hover_text("Add edit at playhead (Ctrl+K)").clicked() {
+            if icon_button(ui, Icon::Razor, false, 26.0, "Add edit at playhead (Ctrl+K)").clicked() {
                 self.split_at_playhead();
             }
-            if ui.button("Ripple Del").on_hover_text("Ripple delete (Shift+Del)").clicked() {
+            if icon_button(ui, Icon::RippleDelete, false, 26.0, "Ripple delete (Shift+Del)").clicked() {
                 self.delete_selected(true);
             }
             egui::ComboBox::from_id_salt("trkh").selected_text(format!("Height: {}", ["S", "M", "L"][self.track_h as usize])).show_ui(ui, |ui| {
@@ -144,17 +152,15 @@ impl App {
                     ui.selectable_value(&mut self.track_h, i as u8, *n);
                 }
             });
-            if ui.button("Delete").on_hover_text("Delete (Del) – Shift+Del ripples").clicked() {
+            if icon_button(ui, Icon::Trash, false, 26.0, "Delete (Del) - Shift+Del ripples").clicked() {
                 self.delete_selected(false);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Fit").on_hover_text("Zoom to fit (\\)").clicked() {
-                    let w = ui.available_width().max(600.0);
-                    self.zoom_fit(w);
-                }
-                ui.add(egui::Slider::new(&mut self.pps, 6.0..=600.0).logarithmic(true).show_value(false));
-            });
-        });
+            if icon_button(ui, Icon::Fit, false, 26.0, "Zoom to fit (\\)").clicked() {
+                let w = ui.clip_rect().width().max(200.0);
+                self.zoom_fit(w);
+            }
+            ui.add_sized([100.0, 20.0], egui::Slider::new(&mut self.pps, 6.0..=600.0).logarithmic(true).show_value(false));
+        }));
     }
 
     pub fn snap_time(&self, t: f64, exclude: &[Id], pps: f64) -> f64 {

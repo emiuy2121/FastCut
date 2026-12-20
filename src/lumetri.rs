@@ -119,7 +119,7 @@ impl App {
                     }
                     _ => {}
                 }
-                if ui.small_button("x").clicked() {
+                if icon_button(ui, Icon::Trash, false, 20.0, "Remove effect").clicked() {
                     remove = Some(i);
                 }
             });

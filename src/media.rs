@@ -23,7 +23,15 @@ pub fn fit(sw: usize, sh: usize, bw: usize, bh: usize) -> (usize, usize) {
 }
 
 pub fn tool(name: &str) -> Command {
-    let mut c = Command::new(name);
+    let local = std::env::current_exe().ok().and_then(|exe| {
+        let filename = if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
+        let candidate = exe.parent()?.join(filename);
+        candidate.is_file().then_some(candidate)
+    });
+    let mut c = match local {
+        Some(path) => Command::new(path),
+        None => Command::new(name),
+    };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -137,12 +145,13 @@ pub struct VideoStream {
     child: Option<(Child, ChildStdout)>,
     cur_t: f64,
     buf: Vec<u8>,
+    cached: Option<Arc<Frame>>,
 }
 
 impl VideoStream {
     pub fn new(path: &str, src_w: u32, src_h: u32, bw: usize, bh: usize) -> Self {
         let (w, h) = fit(src_w as usize, src_h as usize, bw, bh);
-        Self { path: path.into(), w, h, child: None, cur_t: -1.0, buf: vec![0; w * h * 4] }
+        Self { path: path.into(), w, h, child: None, cur_t: -1.0, buf: vec![0; w * h * 4], cached: None }
     }
 
     fn open(&mut self, t: f64) -> bool {
@@ -167,6 +176,7 @@ impl VideoStream {
     }
 
     fn close(&mut self) {
+        self.cached = None;
         if let Some((mut c, _)) = self.child.take() {
             let _ = c.kill();
             let _ = c.wait();
@@ -190,9 +200,14 @@ impl VideoStream {
     /// Decodes up to the frame at `t`; returns a copy of it.
     pub fn frame_at(&mut self, t: f64) -> Option<Arc<Frame>> {
         let t = t.max(0.0);
-        if self.child.is_none() || t < self.cur_t - 0.02 || t > self.cur_t + 1.0 {
+        if self.child.is_none() || t < self.cur_t - 0.5 / STREAM_FPS || t > self.cur_t + 1.0 {
             if !self.open(t) {
                 return None;
+            }
+        }
+        if (t - self.cur_t).abs() < 0.5 / STREAM_FPS {
+            if let Some(frame) = &self.cached {
+                return Some(frame.clone());
             }
         }
         let mut got = false;
@@ -203,7 +218,9 @@ impl VideoStream {
             }
             got = true;
         }
-        Some(Arc::new(Frame { w: self.w, h: self.h, rgba: self.buf.clone() }))
+        let frame = Arc::new(Frame { w: self.w, h: self.h, rgba: self.buf.clone() });
+        self.cached = Some(frame.clone());
+        Some(frame)
     }
 }
 
@@ -252,8 +269,10 @@ impl StillCache {
 
 struct AsyncVideo {
     tx: Sender<f64>,
-    latest: Arc<Mutex<Option<Arc<Frame>>>>,
+    latest: Arc<Mutex<Option<(f64, Arc<Frame>)>>>,
+    failed: Arc<Mutex<Option<f64>>>,
     last_req: f64,
+    path: String,
 }
 
 /// Preview provider: video decoded on background threads, never blocking the UI.
@@ -263,6 +282,7 @@ pub struct PreviewMedia {
     rev: Arc<AtomicU64>,
     ctx: eframe::egui::Context,
     pub pending: bool,
+    pub error: Option<String>,
 }
 
 impl PreviewMedia {
@@ -273,6 +293,7 @@ impl PreviewMedia {
             rev: Arc::new(AtomicU64::new(0)),
             ctx,
             pending: false,
+            error: None,
         }
     }
 
@@ -298,12 +319,17 @@ impl FrameProvider for PreviewMedia {
             self.videos.clear();
         }
         let key = (item.id, bw, bh);
+        if self.videos.get(&key).is_some_and(|video| video.path != item.path) {
+            self.videos.remove(&key);
+        }
         let rev = self.rev.clone();
         let ctx = self.ctx.clone();
         let v = self.videos.entry(key).or_insert_with(|| {
             let (tx, rx) = channel::<f64>();
-            let latest: Arc<Mutex<Option<Arc<Frame>>>> = Arc::new(Mutex::new(None));
+            let latest: Arc<Mutex<Option<(f64, Arc<Frame>)>>> = Arc::new(Mutex::new(None));
             let l2 = latest.clone();
+            let failed = Arc::new(Mutex::new(None));
+            let worker_failed = failed.clone();
             let (path, sw, sh) = (item.path.clone(), item.width, item.height);
             std::thread::spawn(move || {
                 let mut stream = VideoStream::new(&path, sw, sh, bw, bh);
@@ -312,23 +338,30 @@ impl FrameProvider for PreviewMedia {
                         t = n;
                     }
                     if let Some(f) = stream.frame_at(t) {
-                        *l2.lock().unwrap() = Some(f);
-                        rev.fetch_add(1, Ordering::Relaxed);
-                        ctx.request_repaint();
+                        *l2.lock().unwrap() = Some((t, f));
+                        *worker_failed.lock().unwrap() = None;
+                    } else {
+                        *l2.lock().unwrap() = None;
+                        *worker_failed.lock().unwrap() = Some(t);
                     }
+                    rev.fetch_add(1, Ordering::Relaxed);
+                    ctx.request_repaint();
                 }
             });
-            AsyncVideo { tx, latest, last_req: -10.0 }
+            AsyncVideo { tx, latest, failed, last_req: -10.0, path: item.path.clone() }
         });
         if (t - v.last_req).abs() > 0.5 / STREAM_FPS {
             v.last_req = t;
             let _ = v.tx.send(t);
         }
         let f = v.latest.lock().unwrap().clone();
-        if f.is_none() {
+        let failed = v.failed.lock().unwrap().is_some_and(|time| (t - time).abs() <= 0.5 / STREAM_FPS);
+        if failed {
+            self.error = Some(format!("Cannot decode {}. Check the file and FFmpeg installation.", item.name));
+        } else if f.as_ref().is_none_or(|(time, _)| (t - time).abs() > 0.5 / STREAM_FPS) {
             self.pending = true;
         }
-        f
+        f.filter(|(time, _)| (t - time).abs() <= 0.25).map(|(_, frame)| frame)
     }
 }
 
@@ -344,9 +377,71 @@ impl FrameProvider for ExportMedia {
         if item.kind != MediaKind::Video {
             return self.stills.get(item, bw, bh);
         }
+
         self.videos
             .entry(item.id)
             .or_insert_with(|| VideoStream::new(&item.path, item.width, item.height, bw, bh))
             .frame_at(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+        use super::*;
+
+        #[test]
+        fn real_video_decode_reuses_frame_and_seeks() {
+            if !ffmpeg_available() {
+                return;
+            }
+            let path = std::env::temp_dir().join(format!("fastcut-preview-test-{}.mkv", std::process::id()));
+            let output = tool("ffmpeg")
+                .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30:duration=2", "-c:v", "ffv1"])
+                .arg(&path).output().expect("run ffmpeg");
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let mut stream = VideoStream::new(path.to_str().unwrap(), 128, 72, 128, 72);
+            let first = stream.frame_at(0.0).expect("first frame");
+            let again = stream.frame_at(0.0).expect("cached frame");
+            assert!(Arc::ptr_eq(&first, &again), "same timestamp must not advance decoder");
+            let later = stream.frame_at(1.0).expect("later frame");
+            assert_ne!(first.rgba, later.rgba);
+            let seek = stream.frame_at(0.0).expect("backward seek");
+            assert_eq!(first.rgba, seek.rgba);
+            drop(stream);
+
+            let item = MediaItem {
+                id: 1, name: "test".into(), path: path.to_string_lossy().into_owned(), kind: MediaKind::Video,
+                duration: 2.0, width: 128, height: 72, has_audio: false, bin: "test".into(),
+            };
+            let mut preview = PreviewMedia::new(eframe::egui::Context::default());
+            let mut wait_for = |time| {
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                loop {
+                    if let Some(frame) = preview.frame(&item, time, 128, 72) {
+                        if !preview.pending {
+                            break frame;
+                        }
+                    }
+                    assert!(std::time::Instant::now() < until, "preview decode timed out");
+                    preview.pending = false;
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            };
+            assert_eq!(first.rgba, wait_for(0.0).rgba);
+            assert_ne!(first.rgba, wait_for(1.0).rgba);
+            assert_eq!(first.rgba, wait_for(0.0).rgba);
+            drop(wait_for);
+            drop(preview);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => break,
+                    Err(error) if std::time::Instant::now() < until => {
+                        let _ = error;
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("remove test fixture: {error}"),
+                }
+            }
     }
 }

@@ -77,6 +77,28 @@ pub enum Icon {
     Stopwatch,
     Diamond,
     Magnet,
+    TrackForward,
+    TrackBackward,
+    Ripple,
+    Rolling,
+    Rate,
+    Slip,
+    Slide,
+    Pen,
+    Rectangle,
+    Ellipse,
+    Hand,
+    Zoom,
+    Type,
+    Trash,
+    RippleDelete,
+    Fit,
+    Speaker,
+    Solo,
+    Close,
+    Up,
+    Down,
+    Duplicate,
 }
 
 pub fn icon_button(ui: &mut Ui, icon: Icon, active: bool, size: f32, tip: &str) -> Response {
@@ -189,6 +211,97 @@ pub fn draw_icon(p: &egui::Painter, icon: Icon, r: Rect, col: Color32) {
             p.circle_stroke(Pos2::new(c.x, c.y + h * 0.1), w * 0.38, Stroke::new(2.4, col));
             p.rect_filled(Rect::from_min_size(Pos2::new(r.left(), c.y + h * 0.15), vec2(w * 0.2, h * 0.35)), 0.0, col);
             p.rect_filled(Rect::from_min_size(Pos2::new(r.right() - w * 0.2, c.y + h * 0.15), vec2(w * 0.2, h * 0.35)), 0.0, col);
+        }
+        Icon::TrackForward | Icon::TrackBackward | Icon::Ripple | Icon::Rolling | Icon::Rate | Icon::Slip | Icon::Slide => {
+            let line = |a: Pos2, b: Pos2| { p.line_segment([a, b], s); };
+            let arrow = |x: f32, y: f32, dir: f32| {
+                line(Pos2::new(x - dir * w * 0.18, y - h * 0.2), Pos2::new(x, y));
+                line(Pos2::new(x, y), Pos2::new(x - dir * w * 0.18, y + h * 0.2));
+            };
+            if matches!(icon, Icon::TrackForward | Icon::TrackBackward) {
+                let dir = if icon == Icon::TrackForward { 1.0 } else { -1.0 };
+                for y in [r.top() + h * 0.3, r.bottom() - h * 0.3] {
+                    line(Pos2::new(r.left(), y), Pos2::new(r.right(), y));
+                    arrow(if dir > 0.0 { r.right() } else { r.left() }, y, dir);
+                }
+            } else {
+                line(Pos2::new(c.x, r.top()), Pos2::new(c.x, r.bottom()));
+                if matches!(icon, Icon::Rolling | Icon::Slip | Icon::Slide) {
+                    line(Pos2::new(r.left(), c.y), Pos2::new(r.right(), c.y));
+                    arrow(r.left(), c.y, -1.0);
+                    arrow(r.right(), c.y, 1.0);
+                } else {
+                    line(Pos2::new(c.x, c.y), Pos2::new(r.right(), c.y));
+                    arrow(r.right(), c.y, 1.0);
+                }
+                if icon == Icon::Rate {
+                    p.circle_stroke(Pos2::new(r.left() + w * 0.25, c.y), w * 0.22, s);
+                }
+                if matches!(icon, Icon::Slip | Icon::Slide) {
+                    let y = if icon == Icon::Slip { r.top() } else { r.bottom() };
+                    line(Pos2::new(r.left(), y), Pos2::new(r.right(), y));
+                }
+            }
+        }
+        Icon::Pen => {
+            p.line_segment([r.left_bottom(), r.right_top()], Stroke::new(2.4, col));
+            p.line_segment([r.left_bottom(), Pos2::new(r.left() + w * 0.15, r.bottom() - h * 0.35)], s);
+        }
+        Icon::Rectangle => { p.rect_stroke(r, 1.0, s, egui::StrokeKind::Inside); }
+        Icon::Ellipse => { p.add(egui::Shape::ellipse_stroke(c, vec2(w * 0.5, h * 0.5), s)); }
+        Icon::Hand => {
+            p.line_segment([Pos2::new(c.x, r.top()), Pos2::new(c.x, c.y)], s);
+            p.line_segment([Pos2::new(c.x - w * 0.2, r.top() + h * 0.1), Pos2::new(c.x - w * 0.2, c.y)], s);
+            p.line_segment([Pos2::new(c.x + w * 0.2, r.top() + h * 0.15), Pos2::new(c.x + w * 0.2, c.y)], s);
+            p.line_segment([Pos2::new(r.left(), c.y), Pos2::new(c.x - w * 0.2, r.bottom())], s);
+            p.line_segment([Pos2::new(c.x - w * 0.2, r.bottom()), Pos2::new(r.right(), c.y)], s);
+        }
+        Icon::Zoom => {
+            p.circle_stroke(Pos2::new(c.x - w * 0.13, c.y - h * 0.13), w * 0.32, s);
+            p.line_segment([Pos2::new(c.x + w * 0.1, c.y + h * 0.1), r.right_bottom()], s);
+        }
+        Icon::Type => {
+            p.line_segment([r.left_top(), r.right_top()], s);
+            p.line_segment([Pos2::new(c.x, r.top()), Pos2::new(c.x, r.bottom())], s);
+            p.line_segment([Pos2::new(c.x - w * 0.25, r.bottom()), Pos2::new(c.x + w * 0.25, r.bottom())], s);
+        }
+        Icon::Trash | Icon::RippleDelete => {
+            p.line_segment([Pos2::new(r.left(), r.top() + h * 0.2), Pos2::new(r.right(), r.top() + h * 0.2)], s);
+            p.rect_stroke(Rect::from_min_max(Pos2::new(r.left() + w * 0.2, r.top() + h * 0.3), Pos2::new(r.right() - w * 0.2, r.bottom())), 1.0, s, egui::StrokeKind::Inside);
+            if icon == Icon::RippleDelete {
+                p.line_segment([Pos2::new(r.left(), c.y), Pos2::new(c.x, c.y)], Stroke::new(2.4, ACCENT));
+            }
+        }
+        Icon::Fit => {
+            p.rect_stroke(r, 0.0, s, egui::StrokeKind::Inside);
+            p.line_segment([r.left_top(), r.right_bottom()], s);
+        }
+        Icon::Speaker => {
+            p.add(egui::Shape::convex_polygon(vec![
+                Pos2::new(r.left(), c.y - h * 0.2), Pos2::new(c.x - w * 0.15, c.y - h * 0.2),
+                Pos2::new(c.x + w * 0.15, r.top()), Pos2::new(c.x + w * 0.15, r.bottom()),
+                Pos2::new(c.x - w * 0.15, c.y + h * 0.2), Pos2::new(r.left(), c.y + h * 0.2),
+            ], col, Stroke::NONE));
+            p.line_segment([Pos2::new(c.x + w * 0.28, c.y - h * 0.23), Pos2::new(r.right(), c.y)], s);
+            p.line_segment([Pos2::new(r.right(), c.y), Pos2::new(c.x + w * 0.28, c.y + h * 0.23)], s);
+        }
+        Icon::Solo => {
+            p.circle_stroke(c, w * 0.42, s);
+            p.circle_filled(c, w * 0.16, col);
+        }
+        Icon::Close => {
+            p.line_segment([r.left_top(), r.right_bottom()], s);
+            p.line_segment([r.right_top(), r.left_bottom()], s);
+        }
+        Icon::Up | Icon::Down => {
+            let (top, bottom) = if icon == Icon::Up { (r.top(), r.bottom()) } else { (r.bottom(), r.top()) };
+            p.line_segment([Pos2::new(c.x, top), Pos2::new(c.x, bottom)], s);
+            p.line_segment([Pos2::new(c.x, top), Pos2::new(r.left(), c.y)], s);
+            p.line_segment([Pos2::new(c.x, top), Pos2::new(r.right(), c.y)], s);
+        }
+        Icon::Duplicate => {
+            p.rect_stroke(Rect::from_min_max(r.min, Pos2::new(r.right() - w * 0.25, r.bottom() - h * 0.25)), 1.0, s, egui::StrokeKind::Inside);
+            p.rect_stroke(Rect::from_min_max(Pos2::new(r.left() + w * 0.25, r.top() + h * 0.25), r.max), 1.0, s, egui::StrokeKind::Inside);
         }
     }
 }

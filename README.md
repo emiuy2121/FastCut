@@ -13,13 +13,13 @@ cargo build --release
 
 The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 
-**Optional but recommended:** install [FFmpeg](https://ffmpeg.org) and put `ffmpeg`/`ffprobe` on `PATH` (`winget install Gyan.FFmpeg`). It enables video/audio import and MP4 (H.264 + AAC) export. Without it, images work and export falls back to a PNG sequence.
+**Required for video/audio:** install [FFmpeg](https://ffmpeg.org) and put `ffmpeg` and `ffprobe` on `PATH` (`winget install Gyan.FFmpeg`), or place both executables and their required DLLs next to `fastcut.exe`. They are not bundled. Without them, image editing works and export falls back to a PNG sequence.
 
 ## Features
 
 - **Workspaces** (top tabs): Import, Edit, Color, Graphics, Export.
 - **Project panel**: bins, search, thumbnails, drag media to the timeline or double-click to append. Test bars and color mattes are built in.
-- **Program/Source monitors**: scrub bar, timecode, step/play, in/out marks, preview resolution (Full, 1/2, 1/4).
+- **Program/Source monitors**: decoded source and sequence preview, scrub bar, timecode, step/play, in/out marks, preview resolution (Full by default, 1/2, 1/4) and Fit/100%/200% viewing zoom. The source monitor follows the sequence playhead.
 - **Timeline**: 3 video + 3 audio tracks; move (across tracks), trim, razor/split, delete and ripple delete, linked A/V clips, snapping, markers, zoom, track mute/lock, waveform display, level meter.
 - **Undo/redo**, project save/load (JSON), drag-and-drop file import.
 - **Lumetri Color**: temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, faded film, RGB/R/G/B curves, three color wheels, presets. Applied live to the preview and export.
@@ -60,7 +60,7 @@ The release profile uses `opt-level = 3`, fat LTO and a single codegen unit.
 ## Limitations
 
 - Audio playback is rendered through FFmpeg in 30 s windows (needs ffmpeg; ~0.5 s start latency; plays at 1x only; mixer changes apply on next play). Waveforms are illustrative.
-- Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based.
-- Not implemented / placeholders: Frame.io, Team Projects, Productions, Adobe Fonts, Generative Extend, Content-Aware Fill, Roto Brush, Cinema4D renderer, Media Intelligence search, 3D camera tracker, Mocha, Dynamic Link, AAF/OMF, Morph Cut, Auto Reframe, speech transcription / filler-word detection (caption list is manual or SRT import), Enhance Speech (approximated by FFmpeg filters only at export), audio mixers and automation.
+- Video decoding goes through FFmpeg at 30 fps; compositing is CPU-based on a 16:9 canvas. Playback can drop frames and high-resolution preview can be slow. Source preview follows the sequence playhead rather than an independent source transport. Panels are resizable but not dockable.
+- Not implemented / placeholders: Frame.io, Team Projects, Productions, Adobe Fonts, Generative Extend, Content-Aware Fill, Roto Brush, Cinema4D renderer, Media Intelligence search, 3D camera tracker, Mocha, Dynamic Link, AAF/OMF, Morph Cut, Auto Reframe, speech transcription / filler-word detection (caption list is manual or SRT import), Enhance Speech (approximated by FFmpeg filters only at export), mixer automation.
 - Also not implemented: smart bins/sub-bins, relink/project manager, proxies, interpret footage, merge clips, subclips, nesting, multicam, HSL secondary and LUT import, comparison view, masks/tracking, stabilization, time remapping curves, MOGRT-style templates, After Effects expressions engine, graph editor, 3D layers/camera/light, puppet/brush tools, and the AE render queue. The Pen tool is a status-note stub.
 - Effects/transitions/blend modes are CPU-rendered, shown in preview and export; audio effects and captions apply only via export/lists (captions are not burned in).

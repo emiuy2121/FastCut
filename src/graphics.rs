@@ -160,7 +160,7 @@ impl App {
                         p.edit(tc, v);
                     }
                     if p.animated() {
-                        if ui.small_button("<").on_hover_text("Previous keyframe").clicked() {
+                        if icon_button(ui, Icon::StepBack, false, 20.0, "Previous keyframe").clicked() {
                             goto = p.keys.iter().rev().find(|k| k.t < tc - 1e-3).map(|k| k.t);
                         }
                         let on = p.key_index_at(tc, 0.02);
@@ -175,7 +175,7 @@ impl App {
                                 None => p.set_key(tc, v, Ease::EaseInOut),
                             }
                         }
-                        if ui.small_button(">").on_hover_text("Next keyframe").clicked() {
+                        if icon_button(ui, Icon::StepFwd, false, 20.0, "Next keyframe").clicked() {
                             goto = p.keys.iter().find(|k| k.t > tc + 1e-3).map(|k| k.t);
                         }
                     }
@@ -205,16 +205,16 @@ impl App {
             self.layer_basic_props(ui);
             section_header(ui, "Layer Order");
             ui.horizontal(|ui| {
-                if ui.button("Up").clicked() {
+                if icon_button(ui, Icon::Up, false, 24.0, "Move layer up").clicked() {
                     self.move_layer(cid, lid, 1);
                 }
-                if ui.button("Down").clicked() {
+                if icon_button(ui, Icon::Down, false, 24.0, "Move layer down").clicked() {
                     self.move_layer(cid, lid, -1);
                 }
-                if ui.button("Duplicate").clicked() {
+                if icon_button(ui, Icon::Duplicate, false, 24.0, "Duplicate layer").clicked() {
                     self.duplicate_layer(cid, lid);
                 }
-                if ui.button("Delete").clicked() {
+                if icon_button(ui, Icon::Trash, false, 24.0, "Delete layer").clicked() {
                     self.delete_layer(cid, lid);
                 }
             });

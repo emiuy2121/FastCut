@@ -316,8 +316,12 @@ impl App {
                 for tr in self.project.tracks.iter_mut().filter(|t| t.kind == TrackKind::Audio) {
                     ui.horizontal(|ui| {
                         ui.label(&tr.name);
-                        ui.toggle_value(&mut tr.muted, "M");
-                        ui.toggle_value(&mut tr.solo, "S");
+                        if icon_button(ui, Icon::Speaker, tr.muted, 22.0, "Mute track").clicked() {
+                            tr.muted = !tr.muted;
+                        }
+                        if icon_button(ui, Icon::Solo, tr.solo, 22.0, "Solo track").clicked() {
+                            tr.solo = !tr.solo;
+                        }
                         ui.add(egui::Slider::new(&mut tr.gain, 0.0..=2.0).text("Vol"));
                         ui.add(egui::Slider::new(&mut tr.pan, -1.0..=1.0).text("Pan"));
                     });
@@ -360,7 +364,7 @@ impl App {
                             if ui.link(timecode(*m, fps)).clicked() {
                                 jump = Some(*m);
                             }
-                            if ui.small_button("x").clicked() {
+                            if icon_button(ui, Icon::Trash, false, 20.0, "Delete marker").clicked() {
                                 del = Some(i);
                             }
                         });
@@ -408,7 +412,7 @@ impl App {
                             ui.add(egui::DragValue::new(a).speed(0.05).suffix(" s"));
                             ui.add(egui::DragValue::new(b).speed(0.05).suffix(" s"));
                             ui.text_edit_singleline(t);
-                            if ui.small_button("x").clicked() {
+                            if icon_button(ui, Icon::Trash, false, 20.0, "Delete caption").clicked() {
                                 del = Some(i);
                             }
                         });

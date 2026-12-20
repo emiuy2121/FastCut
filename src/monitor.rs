@@ -1,4 +1,6 @@
 use crate::app::App;
+use crate::media::{self, FrameProvider, STREAM_FPS};
+use crate::model::MediaKind;
 use crate::ui_kit::*;
 use eframe::egui::{self, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
 
@@ -29,28 +31,71 @@ impl App {
         ui.painter().rect_filled(area, 0.0, Color32::from_rgb(18, 18, 18));
         let view = fit_rect(area.shrink(8.0));
         if self.source_tab {
-            self.draw_source(ui, view);
+            self.draw_source(ui, area.shrink(8.0));
         } else {
-            self.draw_program(ui, view);
+            self.draw_program(ui, area.shrink(8.0), view);
         }
         self.transport_bar(ui);
     }
 
-    fn draw_program(&mut self, ui: &mut egui::Ui, view: Rect) {
+    fn draw_program(&mut self, ui: &mut egui::Ui, area: Rect, fit: Rect) {
         if let Some(t) = &self.tex {
-            ui.painter().image(t.id(), view, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            let pixels = t.resolution_vec2() / ui.ctx().pixels_per_point();
+            let size = match self.preview_zoom {
+                1 => pixels,
+                2 => pixels * 2.0,
+                _ => fit.size(),
+            };
+            let view = Rect::from_center_size(area.center(), size);
+            ui.painter().with_clip_rect(area).image(t.id(), view, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        if !media::ffmpeg_available() && self.project.tracks.iter().flat_map(|t| &t.clips).any(|clip| {
+            matches!(clip.kind, crate::model::ClipKind::Media(id) if self.project.media(id).is_some_and(|m| m.kind == MediaKind::Video))
+        }) {
+            ui.painter().text(area.center(), Align2::CENTER_CENTER, "Video preview requires FFmpeg and FFprobe on PATH\nor beside FastCut.exe", FontId::proportional(15.0), Color32::WHITE);
+        } else if let Some(error) = &self.media.error {
+            ui.painter().text(area.center(), Align2::CENTER_CENTER, error, FontId::proportional(14.0), Color32::WHITE);
         }
     }
 
-    fn draw_source(&mut self, ui: &mut egui::Ui, view: Rect) {
+    fn draw_source(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let view = fit_rect(area);
         ui.painter().rect_filled(view, 0.0, Color32::BLACK);
-        match self.sel_media.and_then(|id| self.thumbs.get(&id)) {
-            Some(t) => {
-                ui.painter().image(t.id(), view, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        if let Some(m) = self.sel_media.and_then(|id| self.project.media(id)) {
+            let t = self.playhead.clamp(0.0, (m.duration - 1.0 / STREAM_FPS).max(0.0));
+            let (w, h) = ((m.width as usize).max(2), (m.height as usize).max(2));
+            let frame = self.media.frame(m, t, w, h);
+            let key = (m.id, (t * STREAM_FPS).round() as i64, self.media.revision());
+            if let Some(frame) = frame {
+                if self.source_rendered != Some(key) {
+                    let image = egui::ColorImage::from_rgba_unmultiplied([frame.w, frame.h], &frame.rgba);
+                    match &mut self.source_tex {
+                        Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+                        None => self.source_tex = Some(ui.ctx().load_texture("source", image, egui::TextureOptions::LINEAR)),
+                    }
+                    self.source_rendered = Some(key);
+                }
             }
-            None => {
-                ui.painter().text(view.center(), Align2::CENTER_CENTER, "Select an item in the Project panel", FontId::proportional(14.0), TEXT_DIM);
+            if let Some(texture) = self.source_tex.as_ref().filter(|_| self.source_rendered.is_some_and(|(id, _, _)| id == m.id)) {
+                let fit = {
+                    let scale = (area.width() / w as f32).min(area.height() / h as f32);
+                    vec2(w as f32 * scale, h as f32 * scale)
+                };
+                let pixels = vec2(w as f32, h as f32) / ui.ctx().pixels_per_point();
+                let size = match self.preview_zoom { 1 => pixels, 2 => pixels * 2.0, _ => fit };
+                ui.painter().with_clip_rect(area).image(texture.id(), Rect::from_center_size(area.center(), size), Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            } else {
+                let message = if m.kind == MediaKind::Video && !media::ffmpeg_available() {
+                    "FFmpeg is required for video preview"
+                } else if self.media.error.is_some() {
+                    "Cannot decode this media. Check the file and FFmpeg installation."
+                } else {
+                    "Loading source preview..."
+                };
+                ui.painter().text(view.center(), Align2::CENTER_CENTER, message, FontId::proportional(14.0), TEXT_DIM);
             }
+        } else {
+            ui.painter().text(view.center(), Align2::CENTER_CENTER, "Select an item in the Project panel", FontId::proportional(14.0), TEXT_DIM);
         }
         if let Some(m) = self.sel_media.and_then(|id| self.project.media(id)) {
             ui.painter().text(
@@ -97,6 +142,14 @@ impl App {
                         ui.selectable_value(&mut self.preview_div, d, l);
                     }
                 });
+            egui::ComboBox::from_id_salt("preview_zoom")
+                .selected_text(["Fit", "100%", "200%"][self.preview_zoom as usize])
+                .width(55.0)
+                .show_ui(ui, |ui| {
+                    for (zoom, label) in [(0, "Fit"), (1, "100%"), (2, "200%")] {
+                        ui.selectable_value(&mut self.preview_zoom, zoom, label);
+                    }
+                });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new(timecode(self.seq_end(), self.project.fps)).monospace().size(18.0).color(TEXT));
             });
@@ -132,7 +185,7 @@ impl App {
             if icon_button(ui, Icon::ToEnd, false, 28.0, "Go to end (End)").clicked() {
                 self.seek(self.seq_end());
             }
-            if icon_button(ui, Icon::Plus, false, 28.0, "Clear in/out").clicked() {
+            if icon_button(ui, Icon::Close, false, 28.0, "Clear in/out").clicked() {
                 self.project.in_pt = None;
                 self.project.out_pt = None;
             }

@@ -149,7 +149,7 @@ pub fn build_audio(project: &Project, t0: f64, t1: f64, base: usize) -> Option<(
         for c in &tr.clips {
             let ClipKind::Media(mid) = &c.kind else { continue };
             let Some(m) = project.media(*mid) else { continue };
-            if !matches!(m.kind, MediaKind::Video | MediaKind::Audio) {
+            if !matches!(m.kind, MediaKind::Video | MediaKind::Audio) || !m.has_audio {
                 continue;
             }
             let eff = c.start.max(t0);

@@ -67,9 +67,10 @@ impl Tool {
 
 pub enum Msg {
     Imported(MediaItem, Option<Arc<Frame>>),
+    ImportError(String),
     Thumb(Id, Option<Arc<Frame>>),
     Detected(crate::tools::Detect),
-    AudioReady(u64, f64, Option<std::path::PathBuf>),
+    AudioReady(u64, f64, Result<Option<Vec<u8>>, String>),
 }
 
 pub struct App {
@@ -82,6 +83,7 @@ pub struct App {
     pub playhead: f64,
     pub playing: bool,
     pub speed: f64,
+    pub last_tick: std::time::Instant,
     pub workspace: Workspace,
     pub right_tab: RightTab,
     pub tool: Tool,
@@ -103,6 +105,9 @@ pub struct App {
     pub renderer: Renderer,
     pub media: PreviewMedia,
     pub tex: Option<egui::TextureHandle>,
+    pub source_tex: Option<egui::TextureHandle>,
+    pub source_rendered: Option<(Id, i64, u64)>,
+    pub preview_zoom: u8,
     pub rendered: Option<(Project, f64, usize, u64)>,
     pub preview_div: usize,
 
@@ -144,6 +149,7 @@ impl App {
             playhead: 0.0,
             playing: false,
             speed: 1.0,
+            last_tick: std::time::Instant::now(),
             workspace: Workspace::Edit,
             right_tab: RightTab::Controls,
             tool: Tool::Select,
@@ -161,8 +167,11 @@ impl App {
             renderer: Renderer::new(font),
             media: PreviewMedia::new(cc.egui_ctx.clone()),
             tex: None,
+            source_tex: None,
+            source_rendered: None,
+            preview_zoom: 0,
             rendered: None,
-            preview_div: 2,
+            preview_div: 1,
             thumbs: HashMap::new(),
             thumb_requested: HashSet::new(),
             tx,
@@ -307,18 +316,25 @@ impl App {
                     "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" => {
                         item.kind = MediaKind::Audio;
                         item.has_audio = true;
-                        item.duration = media::probe(&path).map(|p| p.duration).filter(|d| *d > 0.0).unwrap_or(30.0);
+                        let Some(probe) = media::probe(&path).filter(|p| p.has_audio && p.duration > 0.0) else {
+                            let _ = tx.send(Msg::ImportError(format!("Cannot import {}: verify the file and install FFprobe.", item.name)));
+                            continue;
+                        };
+                        item.duration = probe.duration;
                     }
                     _ => {
                         item.kind = MediaKind::Video;
                         match media::probe(&path) {
-                            Some(p) => {
+                            Some(p) if p.has_video && p.width > 0 && p.height > 0 && p.duration > 0.0 => {
                                 item.width = p.width.max(2);
                                 item.height = p.height.max(2);
                                 item.duration = if p.duration > 0.0 { p.duration } else { 10.0 };
                                 item.has_audio = p.has_audio;
                             }
-                            None => item.duration = 10.0,
+                            _ => {
+                                let _ = tx.send(Msg::ImportError(format!("Cannot import {}: verify the video and install FFprobe.", item.name)));
+                                continue;
+                            }
                         }
                         thumb = media::video_thumb(&path, item.width, item.height, 96, 54);
                     }
@@ -336,6 +352,7 @@ impl App {
     fn poll_messages(&mut self, ctx: &egui::Context) {
         while let Ok(m) = self.rx.try_recv() {
             match m {
+                Msg::ImportError(error) => self.status = error,
                 Msg::Imported(mut item, thumb) => {
                     item.id = self.project.new_id();
                     let id = item.id;
@@ -449,6 +466,7 @@ impl App {
 
     pub fn seek(&mut self, t: f64) {
         self.playhead = t.clamp(0.0, 3600.0 * 10.0);
+        self.audio.stop();
     }
 
     pub fn zoom_fit(&mut self, width: f32) {
@@ -608,6 +626,9 @@ impl App {
 
     // ---------- per-frame ----------
     fn tick(&mut self, ctx: &egui::Context) {
+        let now = std::time::Instant::now();
+        let dt = now.duration_since(self.last_tick).as_secs_f64();
+        self.last_tick = now;
         self.poll_messages(ctx);
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             let p = f.path();
@@ -617,7 +638,6 @@ impl App {
         }
         self.handle_keys(ctx);
         if self.playing {
-            let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
             self.playhead += dt * self.speed;
             let end = self.seq_end();
             if self.speed > 0.0 && self.playhead >= end {
@@ -629,12 +649,25 @@ impl App {
             }
             ctx.request_repaint();
         }
+        self.audio_sync();
         self.update_preview(ctx);
     }
 
     fn update_preview(&mut self, ctx: &egui::Context) {
         let div = self.preview_div.max(1);
-        let (w, h) = ((1920 / div).max(16), (1080 / div).max(16));
+        let source_size = self.project.tracks.iter().enumerate()
+            .filter(|(_, track)| track.kind == TrackKind::Video && !track.muted)
+            .filter_map(|(i, _)| self.project.clip_at(i, self.playhead))
+            .filter_map(|clip| match clip.kind {
+                ClipKind::Media(id) => self.project.media(id),
+                _ => None,
+            })
+            .map(|media| (media.width as usize, media.height as usize))
+            .max_by_key(|(w, h)| w.saturating_mul(*h))
+            .unwrap_or((1920, 1080));
+        // The sequence uses a 16:9 canvas; retain enough pixels for its largest active source.
+        let width = source_size.0.max((source_size.1 * 16).div_ceil(9)).max(1920);
+        let (w, h) = ((width / div).max(16) & !1, ((width * 9 / 16) / div).max(16) & !1);
         let rev = self.media.revision();
         let stale = match &self.rendered {
             None => true,
@@ -644,6 +677,7 @@ impl App {
             return;
         }
         self.media.pending = false;
+        self.media.error = None;
         self.renderer.resize(w, h);
         self.renderer.render(&self.project, self.playhead, &mut self.media);
         let img = egui::ColorImage::from_rgba_premultiplied([w, h], &self.renderer.buf);
